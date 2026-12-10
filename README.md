@@ -1,163 +1,150 @@
 # BUSTD • Spot the Red Flags
-> **AI-Assisted Packaging Compliance Inspection & Pre-Production Brand Audit Platform**  
-> *Developed for Final Year College Capstone Project (SIH26034 / Legal Metrology Baseline)*
+
+> **Evidence-First Packaging Compliance Inspection & Decision-Support Platform (v1.0)**  
+> *Local-First PaddleOCR + OpenCV Vision Intelligence · Legal Metrology (Packaged Commodities) Rules 2011 · Multi-Panel Reconciliation · Visual Evidence PDF Reports*
 
 ---
 
-## 1. Product Overview
+## 1. Overview
 
-**BUSTD** is an evidence-first, decision-support compliance scanner designed to catch packaging declaration errors *before* commercial printing. It cross-validates packaging dielines and camera proofs simultaneously across three authoritative sources of truth:
+**BUSTD** is a packaging compliance inspection platform designed to detect statutory declaration errors, cross-panel conflicts, and SKU master mismatches *before* commercial printing. Instead of forcing binary pass/fail answers or wrapping an LLM around raw text, BUSTD runs an evidence-grounded, multi-stage pipeline:
 
-1. **Statutory Legal Metrology (Packaged Commodities Rules 2011)**: MRP phrasing (`"incl. of all taxes"`), standard SI units, manufacturer postal address with 6-digit PIN code, consumer care helpline/email, and country of origin.
-2. **SKU Product Master Consistency**: Zero-tolerance numeric cross-checking against enterprise ERP master data (e.g., catching price inflation where packaging displays ₹60 while master specifies ₹50, or pack count mismatches).
-3. **Brand Identity & Legibility Audit**: Minimum clear-space perimeter around brand logos, and Otsu/WCAG luminance contrast thresholds for legal legibility.
+1. **Real Vision & OCR (`intelligence/`)**: Decodes uploaded packaging photos with OpenCV/Pillow, measures real pixel dimensions, blur, and glare, and extracts text + bounding polygons using local CPU **PaddleOCR**.
+2. **Declaration Intelligence & Multi-Panel Reconciliation**: Extracts canonical fields (`mrp`, `net_quantity`, `manufacturer`, `consumer_care`, `country_of_origin`, `date_declaration`) across `front`, `back`, `side`, and `other` panels, merging evidence and flagging cross-panel conflicts.
+3. **Versioned 5-State Regulatory Engine**: Evaluates curated **Legal Metrology (Packaged Commodities) Rules, 2011** alongside optional SKU Master and legibility checks using five explicit verdicts:
+   - `compliant` · `potential_non_compliance` · `review_required` · `not_evaluated` · `not_applicable`
+4. **Interactive Evidence Viewer & Visual PDF Export**: Displays uploaded packaging images with color-coded OCR polygons, finding-to-region navigation, human-in-the-loop review actions, and PDF reports embedding annotated packaging photographs.
+5. **Supplementary Statutory Knowledge Base**: Ingests uploaded regulatory PDFs via **PyMuPDF**, indexing searchable, page-cited chunks without silently overwriting deterministic rules.
 
-### Core Architecture Principles
-- **Decision-Support, Not Legal Authority**: Every finding is traceable to visible bounding-box artwork evidence or explicitly flagged as *Review Required*.
-- **Absence is Never Assumed from OCR Failure**: Degraded print, glare, or low OCR confidence (<0.80) routes to human inspection rather than falsely claiming absence.
-- **Human-in-the-Loop Sign-Off**: Automated machine findings are preserved immutably; reviewer actions (Confirm, Dismiss with required justification, Defer) and corrections are tracked in an append-only audit trail.
+### Documentation Index
+- **[System Architecture (`docs/architecture/ARCHITECTURE.md`)](docs/architecture/ARCHITECTURE.md)** — Service topology, containers, intelligence pipeline, and contracts
+- **[Inspection Flow Architecture (`docs/architecture/IFA.md`)](docs/architecture/IFA.md)** — End-to-end lifecycle, state machine, multi-panel reconciliation, and 5-state verdict routing
+- **[Architectural Decisions (`docs/architecture/DECISIONS.md`)](docs/architecture/DECISIONS.md)** — Core invariants locked for BUSTD v1.0
+- **[Viva & Demo Runbook (`docs/VIVA_RUNBOOK.md`)](docs/VIVA_RUNBOOK.md)** — Live walkthrough and offline fallback guide
 
 ---
 
 ## 2. Tech Stack
 
-- **Frontend**: React 18, Vite, React Router DOM, Tailwind CSS, Lucide React, JetBrains Mono & Instrument Serif typography
-- **Backend**: Node.js, Express, Multer (multi-panel artwork upload up to 25MB)
-- **Database**: MongoDB with Mongoose + **Zero-Configuration Local File Store Fallback** (`server/data/store.json`)
-- **OCR Engine**: Replaceable Provider Adapter (`DeterministicMockAdapter` with real spatial bounding polygons + pluggable `GoogleCloudVisionAdapter`)
-- **Report Generation**: PDFKit vector engine generating formal preliminary screening reports
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend (`client/`)** | React 18, Vite, React Router DOM, Tailwind CSS, Lucide React, Nginx (Docker) |
+| **Backend (`server/`)** | Node.js 20, Express, Multer, PDFKit, Mongoose (MongoDB Atlas / local MongoDB) + JSON store fallback (`server/data/store.json`) |
+| **Vision & Document AI (`intelligence/`)** | Python 3.11, FastAPI, PaddleOCR (CPU), OpenCV, Pillow, PyMuPDF (`fitz`) |
+| **Optional LLM Assist** | Sequential Groq API fallback (`GROQ_API_KEY`, `GROQ_API_KEY_2`, `GROQ_API_KEY_3`) for ambiguous field classification & plain-language explanations; **core OCR & rules run 100% offline** |
+| **Contracts & Eval** | JSON Schemas (`shared/contracts/`), 32-package evaluation corpus (`samples/`) |
 
 ---
 
-## 3. Quick Start & Startup Commands
+## 3. Quick Start
 
-### Prerequisites
-- Node.js (v18+ or v20+)
-- npm (v9+)
+### Option A: Docker Compose (Recommended)
+Runs `bustd-client` (`:5173`), `bustd-server` (`:5000`), and `bustd-intelligence` (`:8000`) with persistent volumes for PaddleOCR models, uploads, and local data.
 
-### Installation
-From the project root:
 ```bash
-# Install server dependencies
+# 1. Configure environment variables
+cp .env.example .env
+cp server/.env.example server/.env
+# (Optional) Add MONGODB_URI and GROQ_API_KEY* in .env / server/.env
+
+# 2. Build and start the full stack
+npm run docker:up
+```
+
+Optional local MongoDB container profile:
+```bash
+npm run docker:up:localdb
+```
+
+Once healthy, open **[http://localhost:5173](http://localhost:5173)**.
+
+---
+
+### Option B: Local Development (Without Docker)
+
+#### Prerequisites
+- **Node.js** v18+ / v20+ and **npm** v9+
+- **Python** 3.11+ (with virtual environment in `intelligence/.venv`)
+
+#### Installation
+```bash
+# Install Node dependencies
 npm --prefix server install
-
-# Install client dependencies
 npm --prefix client install
+
+# Create Python venv & install vision dependencies (Windows PowerShell)
+python -m venv intelligence\.venv
+intelligence\.venv\Scripts\python.exe -m pip install -r intelligence\requirements.txt
 ```
 
-### Running the Application
-
-#### Option A: Unified Full-Stack Server (Recommended for Quick Demo)
-Build the frontend once and start the unified server:
+#### Start Services (3 Terminals)
 ```bash
-npm run build:client
-npm start
-```
-The entire application will be live at:
-**[http://localhost:5000](http://localhost:5000)**
+# Terminal 1 — Python Vision & OCR Service (:8000)
+npm run dev:vision
 
-#### Option B: Hot-Reloading Development Mode
-In terminal 1 (Backend API):
-```bash
+# Terminal 2 — Node.js / Express API (:5000)
 npm run dev:server
-# Running on http://localhost:5000
-```
-In terminal 2 (Vite Frontend with HMR):
-```bash
+
+# Terminal 3 — Vite React Frontend (:5173)
 npm run dev:client
-# Running on http://localhost:5173 (proxies /api to port 5000)
 ```
 
 ---
 
-## 4. Environment Variables Configuration
+## 4. Environment Variables
 
-Create a `.env` file in `server/.env` (or project root):
+Configure `.env` (for Docker Compose) and/or `server/.env` (for local Node server). See [.env.example](.env.example) and [server/.env.example](server/.env.example):
 
 ```env
-# Server Port
 PORT=5000
-
-# Node Environment
 NODE_ENV=development
 
-# MongoDB Connection String (Optional)
-# If omitted or unreachable, BUSTD seamlessly switches to the Local File Store.
-# MONGODB_URI=mongodb://localhost:27017/bustd
+# Persistence: MongoDB Atlas or local MongoDB (falls back to server/data/store.json if omitted)
+MONGODB_URI=
 
-# Hosted OCR Provider (Optional)
-# If omitted, BUSTD uses the Spatial Deterministic OCR Adapter with grounded polygons.
-# GOOGLE_VISION_API_KEY=your_google_cloud_vision_key_here
+# Python Intelligence Service
+VISION_SERVICE_URL=http://127.0.0.1:8000
+OCR_PRIMARY_PROVIDER=paddleocr
+
+# Optional Groq API keys (invoked sequentially only on fallback, never in parallel bursts)
+GROQ_API_KEY=
+GROQ_API_KEY_2=
+GROQ_API_KEY_3=
+GROQ_MODEL_FAST=openai/gpt-oss-20b
+GROQ_MODEL_REASONING=openai/gpt-oss-120b
 ```
 
-### Database Persistence Behavior
-- **With MongoDB**: Connects via Mongoose to your cluster.
-- **Without MongoDB (Default Local Demo)**: Automatically persists to `server/data/store.json` and `server/uploads/`. All changes (new products, custom scans, reviewer dismissals, and audit events) survive server restarts. The top bar and sidebar prominently disclose the active storage mode.
+---
+
+## 5. Inspection Workflow (4 Steps)
+
+1. **Inspection Workspace & Package Info (`/inspections/new`)**: Create an inspection with optional physical dimensions (`widthMm`, `heightMm`, `depthMm`, shape) and optional SKU Product Master selection.
+2. **Multi-Panel Image Upload**: Upload `front`, `back`, `side`, or `other` packaging photos (or load demo fixtures). Real pixel dimensions, blur, and glare are measured immediately.
+3. **Compliance Knowledge Selection**: Use the built-in Legal Metrology 2011 rules (`LM-MRP-001`, `LM-QTY-001`, `LM-MFR-001`, `LM-CON-001`, `LM-ORG-001`, `LM-FNT-001`) and optionally upload/search supplementary statutory PDFs in **Rule & Knowledge Library** (`/rules`).
+4. **Evidence Viewer & Visual PDF Report (`/inspections/:id`)**:
+   - Inspect color-coded OCR bounding polygons directly on the uploaded packaging images.
+   - Review 5-state findings (`What`, `Where`, `Rule`, `Why`, `Next Action`), confirm or dismiss with mandatory justification, or correct extracted fields.
+   - Finalize the screening decision and export the **Visual PDF Report** containing annotated package images and the complete audit trail.
 
 ---
 
-## 5. Demonstration Walkthrough (Capstone Acceptance Test)
-
-You can demonstrate the complete end-to-end journey in under 3 minutes:
-
-1. **Overview Page**: View summary metrics, outcome principles, and the pre-seeded **Reynolds 045 Fine Carbure Ball Pen** inspection (`INS-2026-1001`).
-2. **Start New Inspection**: Click *"Start New Inspection"* or navigate to `/inspections/new`.
-3. **Step 1 (Select Product)**: Choose the packaged pen product or create a custom SKU master record.
-4. **Step 2 (Upload Packaging Artwork)**: Click *"Load Seeded Pen Dielines"* (or upload custom PNG/JPG/PDF packaging files). The pre-check evaluates image sharpness and resolution.
-5. **Step 3 (Configure Scan)**: Review the active Legal Metrology and Product Master rules.
-6. **Step 4 (Run Analysis)**: Click *"Run Inspection Now"*. Watch the real 5-stage progress indicator:
-   - *1. Validating files*
-   - *2. Extracting text polygon tokens*
-   - *3. Mapping declarations*
-   - *4. Evaluating rules*
-   - *5. Preparing evidence links*
-7. **Inspection Detail & Evidence Canvas (Centerpiece)**:
-   - On the left canvas: Inspect the high-resolution packaging artwork with colored bounding boxes (Red for MRP and Net Qty mismatches, Amber for smudged consumer care, Green for verified postal address and origin).
-   - Use Zoom In / Zoom Out controls to verify fine print.
-   - Click any bounding box on the image to select and scroll to the finding on the right.
-8. **Human Reviewer Actions**:
-   - Click **Confirm Issue** on the MRP mismatch (Expected ₹50 vs Detected ₹60).
-   - Click **Dismiss** on a finding: Note that the system strictly requires a mandatory justification reason before confirming dismissal.
-   - Switch to the **Master Check** tab to view the side-by-side expected vs detected comparison.
-   - Switch to **Extracted Fields** and correct the degraded consumer-care phone number.
-9. **Finalize Screening Decision**:
-   - Click **Finalize Decision**, select *"Returned for Revision"*, enter reviewer remarks, and submit.
-10. **Download Official Report**:
-    - Click **Download Report** to receive a structured PDF report containing SKU metadata, evidence findings, reviewer dispositions, and statutory screening disclaimers.
-
----
-
-## 6. Running Automated Tests
-
-BUSTD includes an end-to-end integration test suite verifying all API contracts, validation invariants, rule evaluation, and PDF streaming:
+## 6. Testing & Evaluation Benchmark
 
 ```bash
-npm test
-```
+# Python vision, extraction, and PDF indexing unit/integration tests
+npm run test:vision
 
-Expected output:
-```text
-✓ System Status: BUSTD | Storage: local_file_store
-✓ Products Count: 3
-✓ Rules Count: 9
-✓ Seeded Demo Inspection: INS-2026-1001
-✓ Created New Inspection: INS-2026-1002 with 2 assets
-✓ Analysis Complete: 9 findings generated
-✓ Finding fnd_mst_mrp_mismatch Confirmed
-✓ Validation Invariant: Dismissal rejected when reason is missing (HTTP 400)
-✓ Finding Dismissed with reason
-✓ Field Correction Applied
-✓ Inspection Finalized: Decision = returned_for_revision
-✓ Downloaded PDF Report: 10,200 bytes generated with PDFKit
-✓ Audit Events Count for Inspection: 7 events recorded
-ALL E2E ACCEPTANCE TESTS PASSED SUCCESSFULLY!
+# Node.js E2E API, 5-state abstention, and visual PDF export tests
+npm test
+
+# 32-package / 54-asset corpus benchmark (outputs samples/benchmark_report.json)
+npm run eval:benchmark
 ```
 
 ---
 
-## 7. Known Limitations & Progressive Roadmap
+## 7. Known Scope & Limitations
 
-1. **Category Scope**: Initial demo rules are tailored to retail-packaged stationery (pens, pencils, multipacks) under Indian Legal Metrology (Packaged Commodities) Rules 2011. Food safety (FSSAI) and pharmaceutical schedules are scheduled for v0.4.
-2. **Color Verification**: Perceptual color distance ($\Delta E$) on sRGB digital uploads approximates print fidelity and cannot fully replace spectrophotometer measurements for Pantone spot inks on metallic foils.
-3. **OCR Stylized Fonts**: Heavily stylized script typography on novelty packaging is routed to *Review Required* rather than producing false negatives.
-4. **Legal Adjudication Disclaimer**: BUSTD is an AI-assisted preliminary screening tool for pre-production quality assurance, not a substitute for official enforcement inspection by legal metrology controllers.
+- **Statutory Scope**: Curated rules cover Indian **Legal Metrology (Packaged Commodities) Rules, 2011**; FSSAI and pharmaceutical schedules are future extensions.
+- **Physical Font Height (`LM-FNT-001`)**: Requires explicit package dimensions / geometric calibration; when unavailable, BUSTD abstains cleanly with `not_evaluated` rather than guessing millimetre heights.
+- **Decision-Support Disclaimer**: BUSTD is an evidence-driven pre-production screening tool, not a substitute for formal adjudication by Legal Metrology authorities.
