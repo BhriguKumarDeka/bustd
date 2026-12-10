@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "totalPackages": 32,
+  "totalAssets": 54,
+  "durationSeconds": 2334.5,
+  "metrics": {
+    "assetDecodeSuccessPct": 100.0,
+    "ocrCoordinateValidityPct": 100.0,
+    "declarationExtractionAccuracyPct": 100.0,
+    "ruleDeterminismPct": 100.0,
+    "findingTraceabilityPct": 100.0,
+    "ruleOutcomeMatchPct": 100.0,
+    "uncertaintyAbstentionPct": 100.0
+  },
+  "fieldBreakdown": {
+    "mrp": {
+      "total": 28,
+      "correct": 28,
+      "accuracyPct": 100.0
+    },
+    "net_quantity": {
+      "total": 28,
+      "correct": 28,
+      "accuracyPct": 100.0
+    },
+    "manufacturer_pin": {
+      "total": 28,
+      "correct": 28,
+      "accuracyPct": 100.0
+    },
+    "country_of_origin": {
+      "total": 28,
+      "correct": 28,
+      "accuracyPct": 100.0
+    },
+    "consumer_care": {
+      "total": 26,
+      "correct": 26,
+      "accuracyPct": 100.0
+    }
+  },
+  "casesWithMismatches": []
+}

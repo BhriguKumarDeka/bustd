@@ -12,6 +12,7 @@ import inspectionsRouter from './routes/inspections.js';
 import rulesRouter from './routes/rules.js';
 import auditRouter from './routes/audit.js';
 import systemRouter from './routes/system.js';
+import knowledgeRouter from './routes/knowledge.js';
 
 dotenv.config();
 
@@ -37,6 +38,7 @@ app.use('/uploads', express.static(UPLOADS_DIR));
 app.use('/api/products', productsRouter);
 app.use('/api/inspections', inspectionsRouter);
 app.use('/api/rules', rulesRouter);
+app.use('/api/knowledge', knowledgeRouter);
 app.use('/api/audit-events', auditRouter);
 app.use('/api/system', systemRouter);
 
@@ -73,13 +75,12 @@ async function startServer() {
   // Initialize DB (MongoDB or Local Store fallback)
   await initDatabase(process.env.MONGODB_URI);
 
-  // Check if we need to seed the data
-  const rawStore = db.getRawStore();
-  if (!rawStore.products || rawStore.products.length === 0) {
-    console.log('ℹ [DB] Empty database detected. Seeding realistic sample products, rules, and demo inspection...');
-    const seed = getInitialSeedData();
-    db.setInitialSeed(seed);
-    console.log(`✓ [DB] Seeded ${seed.products.length} products, ${seed.rules.length} compliance rules, and 1 demo inspection.`);
+  // Seed active database (MongoDB or local store) if empty
+  const seedResult = await db.ensureSeeded(getInitialSeedData);
+  if (seedResult.seeded) {
+    console.log(
+      `✓ [DB] Seeded ${seedResult.seed.products.length} products, ${seedResult.seed.rules.length} compliance rules, and 1 demo inspection into ${seedResult.target}.`
+    );
   }
 
   app.listen(PORT, () => {

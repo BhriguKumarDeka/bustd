@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bustd.local/contracts/inspection_v1.schema.json",
+  "title": "BUSTD Inspection Lifecycle Payload v1.0",
+  "type": "object",
+  "required": ["schema_version", "id", "inspectionNumber", "inspectionMode", "processingMode", "packageMetadata", "assets", "findings"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "id": { "type": "string" },
+    "inspectionNumber": { "type": "string" },
+    "inspectionMode": { "type": "string", "enum": ["statutory_only", "master_matched"] },
+    "processingMode": { "type": "string", "enum": ["live_paddleocr", "cloud_vision_fallback", "demo_fixture"] },
+    "productId": { "type": ["string", "null"] },
+    "productSnapshot": { "type": ["object", "null"] },
+    "packageMetadata": {
+      "type": "object",
+      "properties": {
+        "productName": { "type": "string" },
+        "brand": { "type": "string" },
+        "packFormat": { "type": "string" },
+        "packageShape": { "type": "string" },
+        "productCategory": { "type": "string" },
+        "material": { "type": "string" },
+        "orientation": { "type": "string" },
+        "dimensions": {
+          "type": "object",
+          "properties": {
+            "width": { "type": ["number", "null"] },
+            "height": { "type": ["number", "null"] },
+            "depth": { "type": ["number", "null"] },
+            "unit": { "type": "string", "enum": ["mm", "cm"] },
+            "pdpWidth": { "type": ["number", "null"] },
+            "pdpHeight": { "type": ["number", "null"] },
+            "pdpAreaSqCm": { "type": ["number", "null"] },
+            "measurementSource": { "type": "string", "enum": ["unprovided", "user_input", "calibrated"] },
+            "measurementConfidence": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        }
+      }
+    },
+    "assets": { "type": "array" },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["findingId", "ruleId", "status", "severity", "explanation"],
+        "properties": {
+          "findingId": { "type": "string" },
+          "ruleId": { "type": "string" },
+          "status": {
+            "type": "string",
+            "enum": [
+              "compliant",
+              "potential_non_compliance",
+              "review_required",
+              "not_evaluated",
+              "not_applicable",
+              "no_issue",
+              "potential_issue"
+            ]
+          },
+          "severity": { "type": "string", "enum": ["critical", "warning", "info"] },
+          "explanation": { "type": "string" },
+          "evidenceAssetId": { "type": "string" },
+          "evidenceBox": { "type": "object" },
+          "ocrConfidence": { "type": "number" }
+        }
+      }
+    }
+  }
+}

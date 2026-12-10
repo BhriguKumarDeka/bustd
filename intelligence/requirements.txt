@@ -1,0 +1,13 @@
+# BUSTD Python Intelligence Service Dependencies (Python 3.12 CPU)
+# Install PaddlePaddle CPU separately first:
+#   uv pip install paddlepaddle==3.3.1 --index-url https://www.paddlepaddle.org.cn/packages/stable/cpu/
+paddleocr>=3.0.0
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+opencv-python>=4.10.0
+pillow>=11.0.0
+pymupdf>=1.24.0
+pydantic>=2.10.0
+groq>=0.13.0
+pytest>=8.3.0

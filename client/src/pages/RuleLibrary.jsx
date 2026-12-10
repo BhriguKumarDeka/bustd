@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { 
-  BookOpenCheck, 
-  ToggleLeft, 
-  ToggleRight, 
-  Info, 
+import {
+  ToggleLeft,
+  ToggleRight,
+  Info,
   Search,
-  CheckCircle2
+  Upload,
+  FileText,
+  Trash2
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useSystem } from '../context/SystemContext';
@@ -19,15 +20,25 @@ import Input from '../components/ui/Input';
 export default function RuleLibrary() {
   const { addToast } = useSystem();
   const [rules, setRules] = useState([]);
+  const [knowledgeDocs, setKnowledgeDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedPillar, setSelectedPillar] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRuleDetail, setSelectedRuleDetail] = useState(null);
 
-  const loadRules = async () => {
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [docSearchQuery, setDocSearchQuery] = useState('');
+  const [docSearchResults, setDocSearchResults] = useState([]);
+  const [searchingDocs, setSearchingDocs] = useState(false);
+
+  const loadRulesAndDocs = async () => {
     try {
-      const res = await api.getRules();
-      setRules(res.data || []);
+      const [rulesRes, docsRes] = await Promise.all([
+        api.getRules(),
+        api.getKnowledgeDocs().catch(() => ({ data: [] }))
+      ]);
+      setRules(rulesRes.data || []);
+      setKnowledgeDocs(docsRes.data || []);
     } catch (err) {
       addToast(`Failed to load rules: ${err.message}`, 'error');
     } finally {
@@ -36,7 +47,7 @@ export default function RuleLibrary() {
   };
 
   useEffect(() => {
-    loadRules();
+    loadRulesAndDocs();
   }, []);
 
   const handleToggleStatus = async (rule) => {
@@ -44,19 +55,61 @@ export default function RuleLibrary() {
     try {
       await api.toggleRuleStatus(rule.ruleId, nextStatus);
       addToast(`Rule ${rule.ruleId} set to ${nextStatus.toUpperCase()}`, 'success');
-      loadRules();
+      loadRulesAndDocs();
     } catch (err) {
       addToast(`Failed to update rule: ${err.message}`, 'error');
     }
   };
 
+  const handleUploadKnowledgePdf = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingDoc(true);
+    try {
+      const res = await api.uploadKnowledgeDoc(file);
+      addToast(`Indexed "${res.data.title}" (${res.data.pageCount} pages, ${res.data.chunkCount} clauses).`, 'success');
+      loadRulesAndDocs();
+    } catch (err) {
+      addToast(`Failed to index PDF: ${err.message}`, 'error');
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
+  const handleDeleteDoc = async (docId) => {
+    try {
+      await api.deleteKnowledgeDoc(docId);
+      addToast('Supplementary document removed.', 'info');
+      setDocSearchResults(prev => prev.filter(r => r.docId !== docId));
+      loadRulesAndDocs();
+    } catch (err) {
+      addToast(`Failed to remove document: ${err.message}`, 'error');
+    }
+  };
+
+  const handleSearchKnowledge = async (e) => {
+    e.preventDefault();
+    if (!docSearchQuery.trim()) return;
+    setSearchingDocs(true);
+    try {
+      const res = await api.searchKnowledge(docSearchQuery, 5);
+      setDocSearchResults(res.data || []);
+    } catch (err) {
+      addToast(`Search failed: ${err.message}`, 'error');
+    } finally {
+      setSearchingDocs(false);
+    }
+  };
+
   const filtered = rules.filter(r => {
     const q = searchTerm.toLowerCase();
-    const matchesSearch = 
+    const matchesSearch =
       r.ruleId?.toLowerCase().includes(q) ||
       r.name?.toLowerCase().includes(q) ||
       r.description?.toLowerCase().includes(q) ||
-      r.legalReference?.toLowerCase().includes(q);
+      r.legalReference?.toLowerCase().includes(q) ||
+      r.provision?.toLowerCase().includes(q);
 
     if (!matchesSearch) return false;
     if (selectedPillar !== 'all' && r.pillar !== selectedPillar) return false;
@@ -72,7 +125,7 @@ export default function RuleLibrary() {
   ];
 
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       className="space-y-6 max-w-7xl mx-auto pb-20"
@@ -81,23 +134,22 @@ export default function RuleLibrary() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg sm:text-xl font-semibold text-primary tracking-tight">
-            Deterministic Compliance Rule Library
+            Curated Compliance Rule Registry &amp; Statutory Knowledge
           </h2>
           <p className="text-xs text-secondary mt-0.5">
-            Machine-checkable statutory declarations and SKU master constraints.
+            Versioned Legal Metrology (Packaged Commodities) Rules, 2011 checks plus supplementary statutory PDF references.
           </p>
         </div>
 
-        {/* Legal Disclaimer Pill */}
         <div className="p-2.5 rounded-xl bg-surface-subtle border border-subtle text-secondary text-xs flex items-center gap-2 max-w-md">
           <Info className="w-4 h-4 shrink-0 text-muted" />
           <span className="text-[11px] leading-tight">
-            Illustrative demo rules for capstone evaluation. Only enabled rules evaluate during an inspection run.
+            Uploaded PDFs index as searchable reference clauses and never silently overwrite deterministic rules.
           </span>
         </div>
       </div>
 
-      {/* Filter & Search Bar with Double Layer */}
+      {/* Filter & Search Bar */}
       <DoubleLayerCard innerClassName="p-3">
         <div className="flex flex-col md:flex-row items-center justify-between gap-3 text-xs">
           <div className="w-full md:w-80">
@@ -105,7 +157,7 @@ export default function RuleLibrary() {
               icon={Search}
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
-              placeholder="Search rules by ID, citation, or description..."
+              placeholder="Search rules by ID, provision, or citation..."
             />
           </div>
 
@@ -127,12 +179,12 @@ export default function RuleLibrary() {
         </div>
       </DoubleLayerCard>
 
-      {/* Rules Table / Cards */}
+      {/* Rules List */}
       <DoubleLayerCard innerClassName="p-0 overflow-hidden">
         {loading ? (
           <div className="p-12 text-center text-xs text-muted space-y-2">
             <div className="w-6 h-6 rounded-full border-2 border-pink-500 border-t-transparent animate-spin mx-auto" />
-            <p>Loading deterministic rule library...</p>
+            <p>Loading curated rule registry...</p>
           </div>
         ) : filtered.length === 0 ? (
           <div className="p-12 text-center text-xs text-muted">
@@ -168,10 +220,20 @@ export default function RuleLibrary() {
                       {rule.description}
                     </p>
 
-                    <div className="flex items-center gap-4 text-[10px] font-mono text-muted">
-                      <span>Legal Citation: {rule.legalReference}</span>
-                      <span>•</span>
-                      <span className="capitalize">Target: {rule.applicability}</span>
+                    <div className="flex items-center flex-wrap gap-3 text-[10px] font-mono text-muted">
+                      <span>Citation: {rule.legalReference}</span>
+                      {rule.effectiveDate && (
+                        <>
+                          <span>•</span>
+                          <span>Effective: {rule.effectiveDate}</span>
+                        </>
+                      )}
+                      {rule.requiresPhysicalDimensions && (
+                        <>
+                          <span>•</span>
+                          <span className="text-amber-600 dark:text-amber-400">Abstains without mm calibration</span>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -211,12 +273,103 @@ export default function RuleLibrary() {
         )}
       </DoubleLayerCard>
 
+      {/* SUPPLEMENTARY STATUTORY PDF KNOWLEDGE */}
+      <DoubleLayerCard
+        header={
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-semibold text-primary">
+                Supplementary Regulatory Documents (PDF Reference Store)
+              </h3>
+              <p className="text-[11px] text-muted">
+                Upload gazette notifications or Legal Metrology PDFs to retrieve cited excerpts alongside inspection findings.
+              </p>
+            </div>
+            <label className="btn-shimmer inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-primary text-primary-btn text-xs font-semibold cursor-pointer shadow-sm self-start sm:self-auto">
+              <Upload className="w-3.5 h-3.5" />
+              <span>{uploadingDoc ? 'Indexing PDF...' : 'Upload Statutory PDF'}</span>
+              <input
+                type="file"
+                accept="application/pdf"
+                disabled={uploadingDoc}
+                onChange={handleUploadKnowledgePdf}
+                className="hidden"
+              />
+            </label>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          {knowledgeDocs.length === 0 ? (
+            <div className="p-4 rounded-xl bg-surface-subtle border border-subtle text-[11px] text-muted text-center">
+              No supplementary regulatory PDFs uploaded yet. Built-in Legal Metrology 2011 rules remain active.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {knowledgeDocs.map(doc => (
+                <div
+                  key={doc.docId}
+                  className="p-3 rounded-xl bg-surface-subtle border border-subtle flex items-start justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <FileText className="w-3.5 h-3.5 text-pink-500 shrink-0" />
+                      <span className="font-semibold text-primary truncate">{doc.title}</span>
+                    </div>
+                    <div className="text-[10px] font-mono text-muted">
+                      {doc.pageCount} pages • {doc.chunkCount} indexed clauses • {doc.status.replace(/_/g, ' ')}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteDoc(doc.docId)}
+                    className="p-1.5 rounded-lg text-muted hover:text-red-500 hover:bg-surface transition-colors"
+                    title="Delete document"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Search Indexed Clauses */}
+          <form onSubmit={handleSearchKnowledge} className="flex items-center gap-2">
+            <div className="flex-1">
+              <Input
+                icon={Search}
+                value={docSearchQuery}
+                onChange={(e) => setDocSearchQuery(e.target.value)}
+                placeholder="Search uploaded statutory PDFs (e.g. Rule 7 character height, Rule 6 MRP)..."
+              />
+            </div>
+            <Button type="submit" variant="secondary" disabled={searchingDocs || !docSearchQuery.trim()}>
+              {searchingDocs ? 'Searching...' : 'Search Clauses'}
+            </Button>
+          </form>
+
+          {docSearchResults.length > 0 && (
+            <div className="space-y-2">
+              {docSearchResults.map((hit, idx) => (
+                <div key={hit.chunkId || idx} className="p-3 rounded-xl bg-surface-subtle border border-subtle space-y-1">
+                  <div className="flex items-center justify-between font-mono text-[10px] text-muted">
+                    <span className="text-primary font-semibold">{hit.docTitle}</span>
+                    <span>Page {hit.page} • {hit.heading}</span>
+                  </div>
+                  <p className="text-[11px] text-secondary leading-relaxed">{hit.text}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </DoubleLayerCard>
+
       {/* RULE DETAILS MODAL */}
       <Modal
         isOpen={!!selectedRuleDetail}
         onClose={() => setSelectedRuleDetail(null)}
         title={selectedRuleDetail ? `${selectedRuleDetail.ruleId}: ${selectedRuleDetail.name}` : ''}
-        subtitle="Specification and validation mechanics"
+        subtitle="Specification, provenance, and abstention mechanics"
       >
         {selectedRuleDetail && (
           <div className="space-y-4 text-xs">
@@ -235,9 +388,9 @@ export default function RuleLibrary() {
                 </span>
               </div>
               <div className="p-3 rounded-xl bg-surface-subtle">
-                <span className="text-[10px] font-mono uppercase text-muted block">Validation Engine Type</span>
+                <span className="text-[10px] font-mono uppercase text-muted block">Min OCR Confidence</span>
                 <span className="font-mono text-primary">
-                  {selectedRuleDetail.validationType}
+                  {Math.round((selectedRuleDetail.minOcrConfidence ?? 0.8) * 100)}%
                 </span>
               </div>
             </div>
@@ -247,7 +400,23 @@ export default function RuleLibrary() {
               <p className="font-mono text-[11px] text-primary">
                 {selectedRuleDetail.legalReference}
               </p>
+              {selectedRuleDetail.effectiveDate && (
+                <p className="font-mono text-[10px] text-muted">
+                  Effective Date: {selectedRuleDetail.effectiveDate} • Provision: {selectedRuleDetail.provision || 'N/A'}
+                </p>
+              )}
             </div>
+
+            {selectedRuleDetail.exceptions?.length > 0 && (
+              <div className="p-3 rounded-xl bg-surface-subtle space-y-1">
+                <span className="text-[10px] font-mono uppercase text-muted block">Applicability &amp; Exceptions</span>
+                <ul className="list-disc pl-4 text-[11px] text-secondary space-y-0.5">
+                  {selectedRuleDetail.exceptions.map((ex, i) => (
+                    <li key={i}>{ex}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <div className="flex justify-end pt-2">
               <Button

@@ -1,14 +1,59 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import express from 'express';
 import { initDatabase, db } from './services/dbService.js';
 import { getInitialSeedData, writeSampleAssets } from './data/seedData.js';
 
+function crc32(buf) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    crc ^= buf[i];
+    for (let j = 0; j < 8; j++) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function createSolidTestPng(width, height) {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const rowStride = 1 + width * 3;
+  const raw = Buffer.alloc(rowStride * height);
+  const idat = zlib.deflateSync(raw);
+
+  return Buffer.concat([
+    signature,
+    makePngChunk('IHDR', ihdr),
+    makePngChunk('IDAT', idat),
+    makePngChunk('IEND', Buffer.alloc(0))
+  ]);
+}
+
 import productsRouter from './routes/products.js';
 import inspectionsRouter from './routes/inspections.js';
 import rulesRouter from './routes/rules.js';
+import knowledgeRouter from './routes/knowledge.js';
 import auditRouter from './routes/audit.js';
 import systemRouter from './routes/system.js';
 
@@ -22,11 +67,7 @@ async function runTestSuite() {
   writeSampleAssets();
   await initDatabase();
 
-  const rawStore = db.getRawStore();
-  if (!rawStore.products || rawStore.products.length === 0) {
-    const seed = getInitialSeedData();
-    db.setInitialSeed(seed);
-  }
+  await db.ensureSeeded(getInitialSeedData);
 
   const app = express();
   app.use(express.json());
@@ -34,6 +75,7 @@ async function runTestSuite() {
   app.use('/api/products', productsRouter);
   app.use('/api/inspections', inspectionsRouter);
   app.use('/api/rules', rulesRouter);
+  app.use('/api/knowledge', knowledgeRouter);
   app.use('/api/audit-events', auditRouter);
   app.use('/api/system', systemRouter);
 
@@ -110,7 +152,9 @@ async function runTestSuite() {
     console.log(`   - Checks Passed: ${analyzed.data.summary.passedChecks}`);
 
     // 8. Test Reviewer Disposition (Confirm finding)
-    const issueFinding = analyzed.data.findings.find(f => f.status === 'potential_issue');
+    const issueFinding = analyzed.data.findings.find(
+      f => f.status === 'potential_issue' || f.status === 'potential_non_compliance'
+    );
     if (issueFinding) {
       const confirmRes = await fetch(`${baseUrl}/api/inspections/${newInsp.data.id}/findings/${issueFinding.findingId}/review`, {
         method: 'PATCH',
@@ -174,7 +218,145 @@ async function runTestSuite() {
     const auditData = await auditRes.json();
     console.log(`✓ Audit Events Count for Inspection: ${auditData.total} events recorded`);
 
-    // 14. Frontend Assets Verification
+    // 14. M0 Verification: Statutory-Only Inspection + Dimensions + Real Multipart Upload + Delete Cleanup
+    console.log('\n--- TESTING M0 FOUNDATION (STATUTORY-ONLY + DIMENSIONS + MULTIPART UPLOAD) ---');
+    const statInspRes = await fetch(`${baseUrl}/api/inspections`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        productId: null,
+        packFormat: 'Stand-Up Pouch',
+        packageMetadata: {
+          productName: 'Sample Mixture 150g',
+          packageShape: 'pouch_sachet',
+          dimensions: {
+            width: 110,
+            height: 165,
+            depth: 45,
+            unit: 'mm',
+            pdpWidth: 110,
+            pdpHeight: 165
+          }
+        }
+      })
+    });
+    const statInsp = await statInspRes.json();
+    if (!statInsp.success || statInsp.data.inspectionMode !== 'statutory_only') {
+      throw new Error('Expected statutory_only inspection when productId is null');
+    }
+    if (statInsp.data.packageMetadata?.dimensions?.pdpAreaSqCm !== 181.5) {
+      throw new Error(`Expected pdpAreaSqCm 181.5, got ${statInsp.data.packageMetadata?.dimensions?.pdpAreaSqCm}`);
+    }
+    console.log(`✓ Created Statutory-Only Inspection: ${statInsp.data.inspectionNumber} (PDP Area: ${statInsp.data.packageMetadata.dimensions.pdpAreaSqCm} sq.cm)`);
+
+    // Upload real PNG binary via FormData ('files' field)
+    const testPng = createSolidTestPng(640, 480);
+    const form = new FormData();
+    form.append('panel', 'back');
+    form.append('files', new Blob([testPng], { type: 'image/png' }), 'test_pack_back.png');
+    const uploadRes = await fetch(`${baseUrl}/api/inspections/${statInsp.data.id}/assets`, {
+      method: 'POST',
+      body: form
+    });
+    const uploaded = await uploadRes.json();
+    if (!uploaded.success || uploaded.addedAssets?.length !== 1) {
+      throw new Error('Expected addedAssets array with 1 uploaded asset');
+    }
+    const added = uploaded.addedAssets[0];
+    if (added.dimensions?.width !== 640 || added.dimensions?.height !== 480) {
+      throw new Error(`Expected real PNG dimensions 640x480, got ${JSON.stringify(added.dimensions)}`);
+    }
+    if (added.qualityPrecheck?.sharpness !== null || added.qualityPrecheck?.glare !== null) {
+      throw new Error('Expected unmeasured sharpness/glare to be null rather than randomized');
+    }
+    console.log(`✓ Multipart Upload Contract & Real PNG Header Check: ${added.dimensions.width}x${added.dimensions.height}px (${added.qualityPrecheck.measurementSource})`);
+
+    // Delete uploaded asset and ensure file cleanup
+    const uploadedFilename = path.basename(added.storedPath);
+    const delRes = await fetch(`${baseUrl}/api/inspections/${statInsp.data.id}/assets/${added.assetId}`, {
+      method: 'DELETE'
+    });
+    const deleted = await delRes.json();
+    if (!deleted.success || deleted.data.assets.length !== 0) {
+      throw new Error('Expected asset deletion to empty inspection assets');
+    }
+    if (fs.existsSync(path.join(UPLOADS_DIR, uploadedFilename))) {
+      throw new Error('Expected deleted upload file to be removed from disk');
+    }
+    console.log('✓ Asset Delete & Disk Cleanup Verified');
+
+    // Re-upload 800x1000 PNG, analyze statutory-only, verify MST rules are not_applicable, and export PDF
+    const form2 = new FormData();
+    form2.append('panel', 'back');
+    form2.append('files', new Blob([createSolidTestPng(800, 1000)], { type: 'image/png' }), 'test_pack_scan.png');
+    const upload2Res = await fetch(`${baseUrl}/api/inspections/${statInsp.data.id}/assets`, {
+      method: 'POST',
+      body: form2
+    });
+    const uploaded2 = await upload2Res.json();
+    const uploaded2Asset = uploaded2.addedAssets[0];
+
+    // Verify live mode explicitly rejects with 503 if local Python vision is offline (never silently fakes mock)
+    const liveProbeRes = await fetch(`${baseUrl}/api/system/status`);
+    const liveProbe = await liveProbeRes.json();
+    if (!liveProbe.data?.ocr?.visionServiceHealthy) {
+      const offlineLiveRes = await fetch(`${baseUrl}/api/inspections/${statInsp.data.id}/analyze`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'live' })
+      });
+      if (offlineLiveRes.status !== 503) {
+        throw new Error(`Expected HTTP 503 when live vision is offline, got ${offlineLiveRes.status}`);
+      }
+      console.log('✓ Anti-Silent-Mock Invariant Verified: Live OCR returns HTTP 503 when Python vision is offline');
+    }
+
+    const statAnalyzeRes = await fetch(`${baseUrl}/api/inspections/${statInsp.data.id}/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'demo' })
+    });
+    const statAnalyzed = await statAnalyzeRes.json();
+    const mstNa = statAnalyzed.data.findings.filter(f => f.ruleId.startsWith('MST-') && f.status === 'not_applicable');
+    if (mstNa.length < 2) {
+      throw new Error('Expected MST rules to resolve as not_applicable in statutory_only mode');
+    }
+    const fontFinding = statAnalyzed.data.findings.find(f => f.ruleId === 'LM-FONT-006');
+    if (!fontFinding || fontFinding.status !== 'not_evaluated' || !fontFinding.expectedValue.includes('2.5 mm')) {
+      throw new Error(`Expected LM-FONT-006 abstention with 2.5 mm Rule 7 threshold, got: ${JSON.stringify(fontFinding)}`);
+    }
+    const contrastFinding = statAnalyzed.data.findings.find(f => f.ruleId === 'BR-CONT-102');
+    if (!contrastFinding || contrastFinding.status !== 'not_evaluated') {
+      throw new Error(`Expected BR-CONT-102 to abstain as not_evaluated without OpenCV metrics, got: ${JSON.stringify(contrastFinding)}`);
+    }
+    console.log(`✓ M3 5-State Abstention Verified: ${mstNa.length} MST not_applicable, LM-FONT-006 not_evaluated (2.5 mm band), BR-CONT-102 not_evaluated`);
+
+    const knowDocsRes = await fetch(`${baseUrl}/api/knowledge/documents`);
+    const knowDocs = await knowDocsRes.json();
+    if (!knowDocs.success) throw new Error('Knowledge documents endpoint failed');
+    console.log(`✓ Knowledge Registry Endpoint Verified (${knowDocs.total} uploaded reference PDFs)`);
+
+    const previewRes = await fetch(`${baseUrl}/api/inspections/${statInsp.data.id}/assets/${uploaded2Asset.assetId}/preview`);
+    if (previewRes.status !== 200) {
+      throw new Error(`Expected asset preview 200 OK, got ${previewRes.status}`);
+    }
+    console.log('✓ M4 Asset Preview Route Verified');
+
+    const statPdfRes = await fetch(`${baseUrl}/api/inspections/${statInsp.data.id}/report?format=pdf`);
+    const statPdfBuf = Buffer.from(await statPdfRes.arrayBuffer());
+    if (statPdfBuf.byteLength < 1000) {
+      throw new Error('Expected valid PDF report for statutory-only inspection');
+    }
+    const hasEmbeddedImage = statPdfBuf.toString('latin1').includes('/Subtype /Image');
+    if (!hasEmbeddedImage) {
+      throw new Error('Expected annotated PDF report to embed uploaded packaging image (/Subtype /Image)');
+    }
+    console.log(`✓ M4 Visual Evidence PDF Verified: ${statPdfBuf.byteLength} bytes (embedded image XObject present)`);
+
+    // Clean up test PNG from disk
+    await fetch(`${baseUrl}/api/inspections/${statInsp.data.id}/assets/${uploaded2Asset.assetId}`, { method: 'DELETE' });
+
+    // 15. Frontend Assets Verification
     const indexHtmlRes = await fetch(`${baseUrl}/`);
     const htmlText = await indexHtmlRes.text();
     console.log(`✓ Frontend SPA Serving: ${indexHtmlRes.status} OK (HTML size: ${htmlText.length} bytes, contains title: ${htmlText.includes('BUSTD')})`);

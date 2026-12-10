@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -41,9 +41,12 @@ export default function InspectionDetail() {
   // Progressive disclosure: map of findingId -> boolean
   const [expandedDetails, setExpandedDetails] = useState({});
 
-  // Zoom & Pan state
+  // Zoom, Pan & Evidence Layer State
   const [zoomLevel, setZoomLevel] = useState(1);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [overlayMode, setOverlayMode] = useState('findings'); // 'findings' | 'ocr' | 'both' | 'clean'
+  const [selectedOcrBlock, setSelectedOcrBlock] = useState(null);
+  const findingCardRefs = useRef({});
 
   // Modal states
   const [dismissModalOpen, setDismissModalOpen] = useState(false);
@@ -68,7 +71,9 @@ export default function InspectionDetail() {
       setInspection(res.data);
 
       // Default active finding
-      const firstIssue = res.data.findings?.find(f => f.status === 'potential_issue');
+      const firstIssue = res.data.findings?.find(
+        f => f.status === 'potential_issue' || f.status === 'potential_non_compliance'
+      );
       if (firstIssue) {
         setSelectedFindingId(firstIssue.findingId);
         const assetIdx = res.data.assets?.findIndex(a => a.assetId === firstIssue.evidenceAssetId);
@@ -127,11 +132,48 @@ export default function InspectionDetail() {
   const findings = inspection.findings || [];
   const summary = inspection.summary || {};
   const product = inspection.productSnapshot || {};
+  const currentOcrResult = (inspection.ocrResults || []).find(r => r.assetId === currentAsset?.assetId);
+  const currentOcrBlocks = currentOcrResult?.blocks || [];
+
+  const selectAndScrollToFinding = (finding) => {
+    setSelectedFindingId(finding.findingId);
+    setActiveTab('findings');
+    setTimeout(() => {
+      const el = findingCardRefs.current[finding.findingId];
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }, 60);
+  };
+
+  const processingBadge = (() => {
+    if (inspection.processingMode === 'live_paddleocr') {
+      return { label: 'LIVE LOCAL PADDLEOCR', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' };
+    }
+    if (inspection.processingMode === 'cloud_vision_fallback') {
+      return { label: 'CLOUD VISION FALLBACK', cls: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30' };
+    }
+    return { label: 'OFFLINE DEMO FIXTURE', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30' };
+  })();
+
+  const assetPreviewSrc = (asset) => {
+    if (!asset) return '';
+    if (asset.mimeType === 'application/pdf' || asset.storedPath?.toLowerCase().endsWith('.pdf')) {
+      return `/api/inspections/${inspection.id}/assets/${asset.assetId}/preview`;
+    }
+    return asset.storedPath;
+  };
+
+  const normalizeVerdict = (status) => {
+    if (status === 'potential_issue' || status === 'potential_non_compliance') return 'potential_non_compliance';
+    if (status === 'no_issue' || status === 'compliant') return 'compliant';
+    return status;
+  };
 
   // Filtered findings list
   const filteredFindings = findings.filter(f => {
     if (statusFilter === 'all') return true;
-    return f.status === statusFilter;
+    return normalizeVerdict(f.status) === statusFilter;
   });
 
   // Reviewer action handler
@@ -247,19 +289,30 @@ export default function InspectionDetail() {
                 </span>
                 <span className="text-muted text-xs">•</span>
                 <span className="text-xs font-semibold text-primary truncate max-w-xs sm:max-w-md">
-                  {product.name}
+                  {product.name || inspection.packageMetadata?.productName || 'Standalone Statutory Inspection'}
                 </span>
                 <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-surface-subtle text-secondary font-semibold border border-subtle">
-                  {product.sku}
+                  {product.sku || 'STATUTORY-ONLY'}
                 </span>
                 {inspection.packFormat && (
                   <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-pink-500/10 text-pink-600 dark:text-pink-400 font-medium">
                     {inspection.packFormat}
                   </span>
                 )}
+                <span className={`px-2 py-0.2 rounded text-[10px] font-mono font-semibold border ${processingBadge.cls}`}>
+                  {processingBadge.label}
+                </span>
               </div>
-              <div className="text-[11px] text-muted font-mono mt-0.5">
-                Inspector: {inspection.inspector?.name || 'QA Reviewer'} • {new Date(inspection.createdAt).toLocaleString()}
+              <div className="text-[11px] text-muted font-mono mt-0.5 flex flex-wrap items-center gap-2">
+                <span>Inspector: {inspection.inspector?.name || 'QA Reviewer'}</span>
+                <span>•</span>
+                <span>{new Date(inspection.createdAt).toLocaleString()}</span>
+                {inspection.packageMetadata?.dimensions?.pdpAreaSqCm && (
+                  <>
+                    <span>•</span>
+                    <span>PDP Area: {inspection.packageMetadata.dimensions.pdpAreaSqCm} cm²</span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -341,7 +394,7 @@ export default function InspectionDetail() {
         </div>
 
         {/* Small live summary badges */}
-        <div className="flex items-center gap-2 shrink-0 text-xs font-mono">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs font-mono">
           <span className="px-2 py-0.5 rounded-full bg-surface-subtle text-primary border border-subtle">
             Checks: {summary.totalChecks || findings.length}
           </span>
@@ -352,8 +405,13 @@ export default function InspectionDetail() {
             Review: {summary.reviewRequired || 0}
           </span>
           <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold">
-            Passed: {summary.passedChecks || 0}
+            Verified: {summary.passedChecks || 0}
           </span>
+          {(summary.notEvaluated || 0) > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-600 dark:text-slate-300 font-semibold">
+              Not Eval: {summary.notEvaluated}
+            </span>
+          )}
         </div>
       </div>
 
@@ -388,8 +446,31 @@ export default function InspectionDetail() {
                 ))}
               </div>
 
-              {/* Canvas Zoom Controls */}
-              <div className="flex items-center gap-1 shrink-0 border-l border-subtle pl-2">
+              {/* Layer Mode & Canvas Zoom Controls */}
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="hidden sm:inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-surface-subtle border border-subtle text-[10px] font-mono">
+                  {[
+                    { id: 'findings', label: 'Findings' },
+                    { id: 'ocr', label: `OCR (${currentOcrBlocks.length})` },
+                    { id: 'both', label: 'Both' },
+                    { id: 'clean', label: 'Clean' }
+                  ].map((modeOpt) => (
+                    <button
+                      key={modeOpt.id}
+                      type="button"
+                      onClick={() => setOverlayMode(modeOpt.id)}
+                      className={`px-2 py-1 rounded-md transition-all ${
+                        overlayMode === modeOpt.id
+                          ? 'bg-surface-raised text-primary font-semibold shadow-sm'
+                          : 'text-muted hover:text-primary'
+                      }`}
+                    >
+                      {modeOpt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1 border-l border-subtle pl-2">
                 <button
                   onClick={() => setZoomLevel(prev => Math.max(0.7, prev - 0.2))}
                   className="p-1.5 rounded hover:bg-surface-subtle text-muted hover:text-primary transition-colors"
@@ -414,6 +495,7 @@ export default function InspectionDetail() {
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
+                </div>
               </div>
             </div>
           </DoubleLayerCard>
@@ -427,33 +509,80 @@ export default function InspectionDetail() {
               >
                 {/* Packaging Artwork Image */}
                 <img
-                  src={currentAsset.storedPath}
+                  src={assetPreviewSrc(currentAsset)}
                   alt={currentAsset.originalFilename}
                   className="max-h-[640px] w-auto object-contain rounded shadow-2xl block"
                   onLoad={() => setImageLoaded(true)}
                 />
 
+                {/* Raw OCR Polygons Layer */}
+                {(overlayMode === 'ocr' || overlayMode === 'both') && currentOcrBlocks.length > 0 && (
+                  <svg
+                    viewBox={`0 0 ${currentAsset.dimensions?.width || 1000} ${currentAsset.dimensions?.height || 1000}`}
+                    preserveAspectRatio="none"
+                    className="absolute inset-0 w-full h-full pointer-events-auto z-10"
+                  >
+                    {currentOcrBlocks.map((blk) => {
+                      const imgW = currentAsset.dimensions?.width || 1000;
+                      const imgH = currentAsset.dimensions?.height || 1000;
+                      const pts = blk.polygon?.length === 4
+                        ? blk.polygon.map(p => `${p[0]},${p[1]}`).join(' ')
+                        : (() => {
+                            const b = blk.box || { x: 0, y: 0, w: 0, h: 0 };
+                            const x1 = (b.x / 100) * imgW;
+                            const y1 = (b.y / 100) * imgH;
+                            const x2 = ((b.x + b.w) / 100) * imgW;
+                            const y2 = ((b.y + b.h) / 100) * imgH;
+                            return `${x1},${y1} ${x2},${y1} ${x2},${y2} ${x1},${y2}`;
+                          })();
+                      const isPicked = selectedOcrBlock?.id === blk.id;
+                      return (
+                        <polygon
+                          key={blk.id}
+                          points={pts}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedOcrBlock(blk);
+                          }}
+                          className={`cursor-pointer transition-all ${
+                            isPicked
+                              ? 'fill-sky-500/30 stroke-sky-300'
+                              : 'fill-sky-500/10 stroke-sky-400/80 hover:fill-sky-500/25'
+                          }`}
+                          strokeWidth={Math.max(2, imgW * 0.0025)}
+                        >
+                          <title>{`${blk.text} (${Math.round((blk.confidence || 0) * 100)}%)`}</title>
+                        </polygon>
+                      );
+                    })}
+                  </svg>
+                )}
+
                 {/* Spatial Evidence Bounding Boxes Overlay */}
-                {findings
-                  .filter(f => f.evidenceAssetId === currentAsset.assetId && f.evidenceBox)
+                {(overlayMode === 'findings' || overlayMode === 'both') && findings
+                  .filter(f => f.evidenceAssetId === currentAsset.assetId && f.evidenceBox && f.evidenceBox.w > 0 && f.evidenceBox.h > 0)
                   .map((finding) => {
                     const isSelected = selectedFindingId === finding.findingId;
                     const box = finding.evidenceBox;
 
                     let strokeColor = 'border-emerald-500 bg-emerald-500/10 text-emerald-300';
                     let badgeBg = 'bg-emerald-600';
-                    if (finding.status === 'potential_issue') {
+                    const normStatus = normalizeVerdict(finding.status);
+                    if (normStatus === 'potential_non_compliance') {
                       strokeColor = 'border-red-500 bg-red-500/20 text-red-300';
                       badgeBg = 'bg-red-600';
-                    } else if (finding.status === 'review_required') {
+                    } else if (normStatus === 'review_required') {
                       strokeColor = 'border-amber-500 bg-amber-500/20 text-amber-300';
                       badgeBg = 'bg-amber-600';
+                    } else if (normStatus === 'not_evaluated' || normStatus === 'not_applicable') {
+                      strokeColor = 'border-slate-400 bg-slate-500/15 text-slate-200';
+                      badgeBg = 'bg-slate-600';
                     }
 
                     return (
                       <div
                         key={finding.findingId}
-                        onClick={() => setSelectedFindingId(finding.findingId)}
+                        onClick={() => selectAndScrollToFinding(finding)}
                         style={{
                           position: 'absolute',
                           left: `${box.x}%`,
@@ -485,14 +614,18 @@ export default function InspectionDetail() {
               <div className="text-muted text-xs">No packaging assets attached.</div>
             )}
 
-            {/* Bottom canvas watermark & instructions */}
-            <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-[11px] font-mono text-primary bg-surface-raised/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl pointer-events-none border border-subtle">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-gradient-bustd shadow-[0_0_6px_rgba(236,72,153,0.8)]" />
-                Click bounding boxes to inspect findings
+            {/* Bottom canvas watermark & panel metrics */}
+            <div className="absolute bottom-3 left-4 right-4 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-primary bg-surface-raised/90 backdrop-blur-md px-3.5 py-1.5 rounded-xl pointer-events-none border border-subtle">
+              <span className="flex items-center gap-1.5 truncate max-w-md">
+                <span className="w-2 h-2 rounded-full bg-gradient-bustd shadow-[0_0_6px_rgba(236,72,153,0.8)] shrink-0" />
+                {selectedOcrBlock && (overlayMode === 'ocr' || overlayMode === 'both')
+                  ? `OCR "${selectedOcrBlock.text}" (${Math.round((selectedOcrBlock.confidence || 0) * 100)}%)`
+                  : 'Click bounding boxes to inspect findings'}
               </span>
-              <span>
-                Panel: {currentAsset?.panel?.toUpperCase()} • {currentAsset?.originalFilename}
+              <span className="text-[10px] text-muted">
+                {currentAsset?.panel?.toUpperCase()} • {currentAsset?.dimensions?.width || '?'}×{currentAsset?.dimensions?.height || '?'}px
+                {currentAsset?.qualityPrecheck?.contrastRatio ? ` • Contrast ${currentAsset.qualityPrecheck.contrastRatio}:1` : ''}
+                {currentAsset?.qualityPrecheck?.sharpness !== null && currentAsset?.qualityPrecheck?.sharpness !== undefined ? ` • Sharp ${currentAsset.qualityPrecheck.sharpness}` : ''}
               </span>
             </div>
           </div>
@@ -545,10 +678,12 @@ export default function InspectionDetail() {
               {/* Finding Status Filter Pills */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
                 {[
-                  { id: 'all', label: 'All Findings' },
-                  { id: 'potential_issue', label: 'Red Flags', count: summary.potentialIssues },
-                  { id: 'review_required', label: 'Review Required', count: summary.reviewRequired },
-                  { id: 'no_issue', label: 'Passed', count: summary.passedChecks }
+                  { id: 'all', label: 'All' },
+                  { id: 'potential_non_compliance', label: 'Red Flags', count: summary.potentialIssues },
+                  { id: 'review_required', label: 'Review', count: summary.reviewRequired },
+                  { id: 'compliant', label: 'Verified', count: summary.passedChecks },
+                  { id: 'not_evaluated', label: 'Not Evaluated', count: summary.notEvaluated || 0 },
+                  { id: 'not_applicable', label: 'N/A', count: summary.notApplicable || 0 }
                 ].map((f) => (
                   <button
                     key={f.id}
@@ -568,13 +703,15 @@ export default function InspectionDetail() {
               <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
                 {filteredFindings.map((finding) => {
                   const isSelected = selectedFindingId === finding.findingId;
-                  const isIssue = finding.status === 'potential_issue';
+                  const isIssue = finding.status === 'potential_issue' || finding.status === 'potential_non_compliance';
                   const isReview = finding.status === 'review_required';
+                  const isNeutral = finding.status === 'not_evaluated' || finding.status === 'not_applicable';
                   const isExpanded = expandedDetails[finding.findingId];
 
                   return (
                     <div
                       key={finding.findingId}
+                      ref={(el) => { findingCardRefs.current[finding.findingId] = el; }}
                       onClick={() => {
                         setSelectedFindingId(finding.findingId);
                         const assetIdx = assets.findIndex(a => a.assetId === finding.evidenceAssetId);
@@ -591,7 +728,7 @@ export default function InspectionDetail() {
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
                             <Badge
-                              variant={isIssue ? 'issue' : isReview ? 'review' : 'pass'}
+                              variant={isIssue ? 'issue' : isReview ? 'review' : isNeutral ? 'neutral' : 'pass'}
                             >
                               {finding.status.replace(/_/g, ' ')}
                             </Badge>
@@ -632,10 +769,16 @@ export default function InspectionDetail() {
                         </div>
                       </div>
 
-                      {/* Explanation */}
+                      {/* Explanation & Recommended Action */}
                       <p className="text-[11px] text-secondary leading-relaxed font-sans">
                         {finding.explanation}
                       </p>
+                      {finding.recommendedAction && (
+                        <p className="text-[11px] text-primary leading-snug font-sans bg-surface-subtle px-2.5 py-1.5 rounded-lg border border-subtle">
+                          <span className="font-mono text-[10px] uppercase text-muted mr-1.5">Action:</span>
+                          {finding.recommendedAction}
+                        </p>
+                      )}
 
                       {/* Progressive Disclosure Toggle */}
                       <div className="pt-1">
@@ -654,6 +797,11 @@ export default function InspectionDetail() {
                         {/* Collapsible Technical Details */}
                         {isExpanded && (
                           <div className="mt-2 p-2.5 rounded-lg bg-surface border border-subtle space-y-1.5 text-[11px] font-mono animate-in fade-in duration-150">
+                            {finding.statutoryCitation && (
+                              <div className="text-[10px] text-secondary pb-1 border-b border-subtle">
+                                Citation: <span className="text-primary">{finding.statutoryCitation}</span>
+                              </div>
+                            )}
                             <div className="flex justify-between">
                               <span className="text-muted">Pillar:</span>
                               <span className="text-primary capitalize">{finding.pillar.replace(/_/g, ' ')}</span>
@@ -751,6 +899,28 @@ export default function InspectionDetail() {
                   );
                 })}
               </div>
+
+              {inspection.retrievedProvisions?.length > 0 && (
+                <DoubleLayerCard
+                  header={
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-muted">
+                      Retrieved Supplementary Statutory Excerpts ({inspection.retrievedProvisions.length})
+                    </div>
+                  }
+                >
+                  <div className="space-y-2 text-[11px]">
+                    {inspection.retrievedProvisions.map((prov, idx) => (
+                      <div key={prov.chunkId || idx} className="p-2.5 rounded-lg bg-surface-subtle border border-subtle space-y-1">
+                        <div className="flex items-center justify-between font-mono text-[10px] text-muted">
+                          <span className="text-primary font-semibold">{prov.docTitle}</span>
+                          <span>Page {prov.page} • {prov.heading}</span>
+                        </div>
+                        <p className="text-secondary leading-snug line-clamp-3">{prov.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                </DoubleLayerCard>
+              )}
             </div>
           )}
 
@@ -760,95 +930,104 @@ export default function InspectionDetail() {
               <div className="space-y-4 text-xs">
                 <div className="space-y-0.5">
                   <h4 className="text-xs font-semibold text-primary">
-                    Master Baseline vs Detected Artwork
+                    {product.sku ? 'Master Baseline vs Reconciled Artwork' : 'Reconciled Multi-Panel Declarations'}
                   </h4>
                   <p className="text-[11px] text-muted">
-                    Cross-validating authoritative ERP records against OCR-extracted tokens.
+                    {product.sku
+                      ? 'Cross-validating authoritative ERP records against reconciled multi-panel OCR declarations.'
+                      : 'Statutory-only inspection mode (no ERP SKU Master linked).'}
                   </p>
                 </div>
 
+                {inspection.reconciliationSummary?.conflictsDetected > 0 && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-300 text-[11px] space-y-1">
+                    <div className="font-mono font-bold uppercase">
+                      Cross-Panel Conflicts ({inspection.reconciliationSummary.conflictsDetected})
+                    </div>
+                    {(inspection.reconciliationSummary.conflicts || []).map((c, idx) => (
+                      <div key={idx}>{c.summary}</div>
+                    ))}
+                  </div>
+                )}
+
                 <div className="space-y-3">
-                  {/* MRP Comparison */}
-                  <div className="p-3 rounded-xl bg-surface-subtle border border-subtle space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-primary">
-                        Maximum Retail Price (MRP)
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-red-500/10 text-red-600 dark:text-red-400 font-bold">
-                        MISMATCH
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-                      <div>
-                        <span className="text-muted text-[10px] block">Expected (Master)</span>
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                          ₹{Number(product.mrp).toFixed(2)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-muted text-[10px] block">Detected (Artwork)</span>
-                        <span className="font-semibold text-red-600 dark:text-red-400">
-                          {inspection.extractedFields?.mrp?.rawText || '₹60.00'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
+                  {[
+                    {
+                      key: 'mrp',
+                      title: 'Maximum Retail Price (MRP)',
+                      expected: product.mrp !== undefined ? `₹${Number(product.mrp).toFixed(2)}` : 'Mandatory MRP + tax clause',
+                      mismatch: product.mrp !== undefined && inspection.extractedFields?.mrp?.numericValue !== undefined
+                        ? Math.abs(Number(product.mrp) - Number(inspection.extractedFields.mrp.numericValue)) > 0.01
+                        : false
+                    },
+                    {
+                      key: 'net_quantity',
+                      title: 'Net Quantity Declaration',
+                      expected: product.netQuantity ? `${product.netQuantity} (${product.netQuantityNumeric || ''} units)` : 'Standard SI / Count unit',
+                      mismatch: product.netQuantityNumeric !== undefined && inspection.extractedFields?.net_quantity?.numericValue !== undefined
+                        ? Number(product.netQuantityNumeric) !== Number(inspection.extractedFields.net_quantity.numericValue)
+                        : false
+                    },
+                    {
+                      key: 'manufacturer',
+                      title: 'Manufacturer Address & PIN',
+                      expected: product.manufacturer || 'Registered Name & 6-digit PIN',
+                      mismatch: false
+                    },
+                    {
+                      key: 'consumer_care',
+                      title: 'Consumer Care Helpline & Email',
+                      expected: product.consumerCare || 'Phone & Email redressal details',
+                      mismatch: false
+                    },
+                    {
+                      key: 'country_of_origin',
+                      title: 'Country of Origin',
+                      expected: product.countryOfOrigin || 'Declared Country of Origin',
+                      mismatch: false
+                    }
+                  ].map((row) => {
+                    const f = inspection.extractedFields?.[row.key];
+                    const badgeLabel = !f
+                      ? 'NOT DETECTED'
+                      : f.hasConflict
+                      ? 'PANEL CONFLICT'
+                      : f.isDegraded || (f.confidence !== undefined && f.confidence < 0.80)
+                      ? `LOW CONF (${Math.round((f.confidence || 0) * 100)}%)`
+                      : row.mismatch
+                      ? 'MISMATCH'
+                      : 'DETECTED';
+                    const badgeStyle = !f || f.hasConflict || f.isDegraded || (f.confidence !== undefined && f.confidence < 0.80)
+                      ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                      : row.mismatch
+                      ? 'bg-red-500/10 text-red-600 dark:text-red-400'
+                      : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400';
 
-                  {/* Net Quantity Comparison */}
-                  <div className="p-3 rounded-xl bg-surface-subtle border border-subtle space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-primary">
-                        Net Quantity Declaration
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-red-500/10 text-red-600 dark:text-red-400 font-bold">
-                        COUNT MISMATCH
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-                      <div>
-                        <span className="text-muted text-[10px] block">Expected (Master)</span>
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                          {product.netQuantity} ({product.netQuantityNumeric} units)
-                        </span>
+                    return (
+                      <div key={row.key} className="p-3 rounded-xl bg-surface-subtle border border-subtle space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-primary">{row.title}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${badgeStyle}`}>
+                            {badgeLabel}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
+                          <div>
+                            <span className="text-muted text-[10px] block">Expected Baseline</span>
+                            <span className="text-secondary">{row.expected}</span>
+                          </div>
+                          <div>
+                            <span className="text-muted text-[10px] block">
+                              Detected ({f?.evidencePanel || '—'})
+                            </span>
+                            <span className={row.mismatch ? 'font-semibold text-red-600 dark:text-red-400' : 'text-primary'}>
+                              {f?.rawText || 'Not detected'}
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                      <div>
-                        <span className="text-muted text-[10px] block">Detected (Artwork)</span>
-                        <span className="font-semibold text-red-600 dark:text-red-400">
-                          {inspection.extractedFields?.net_quantity?.rawText || '12 N (pens)'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Manufacturer Comparison */}
-                  <div className="p-3 rounded-xl bg-surface-subtle border border-subtle space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-primary">
-                        Manufacturer Address &amp; PIN
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold">
-                        VERIFIED (600001)
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-secondary font-sans">
-                      {product.manufacturer}
-                    </div>
-                  </div>
-
-                  {/* Consumer Care Comparison */}
-                  <div className="p-3 rounded-xl bg-surface-subtle border border-subtle space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-primary">
-                        Consumer Care Helpline &amp; Email
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold">
-                        DEGRADED OCR (42%)
-                      </span>
-                    </div>
-                    <div className="text-[11px] font-mono text-secondary">
-                      Detected: {inspection.extractedFields?.consumer_care?.rawText || 'Smudged resolution'}
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
               </div>
             </DoubleLayerCard>
@@ -891,9 +1070,17 @@ export default function InspectionDetail() {
                       </div>
 
                       <div className="flex items-center justify-between text-[10px] font-mono text-muted">
-                        <span>Confidence: {Math.round((field.confidence || 0) * 100)}%</span>
+                        <span>
+                          Confidence: {Math.round((field.confidence || 0) * 100)}%
+                          {field.evidencePanel ? ` • Panel: ${field.evidencePanel}` : ''}
+                        </span>
                         <span className="capitalize">Status: {field.status}</span>
                       </div>
+                      {field.hasConflict && field.conflictSummary && (
+                        <div className="text-[10px] text-amber-600 dark:text-amber-400 font-mono">
+                          {field.conflictSummary}
+                        </div>
+                      )}
 
                       {field.reviewerCorrection && (
                         <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono italic">

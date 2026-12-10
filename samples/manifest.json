@@ -1,0 +1,1230 @@
+{
+  "schema_version": "1.0",
+  "description": "BUSTD M5 Controlled Packaging Evaluation Corpus (32 multi-scenario packages)",
+  "totalCases": 32,
+  "cases": [
+    {
+      "caseId": "PKG-001",
+      "name": "Haldiram Golden Mixture 150g",
+      "category": "snacks",
+      "packFormat": "Stand-Up Pouch",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "stand-up_pouch"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-001_front",
+          "panel": "front",
+          "filePath": "packages/PKG-001/front.png"
+        },
+        {
+          "assetId": "PKG-001_back",
+          "panel": "back",
+          "filePath": "packages/PKG-001/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 50.0,
+        "net_quantity": {
+          "value": 150,
+          "unit": "g"
+        },
+        "manufacturer_pin": "201301",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-002",
+      "name": "Tata Tea Gold 250g",
+      "category": "beverages",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "tuck-end_carton"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-002_front",
+          "panel": "front",
+          "filePath": "packages/PKG-002/front.png"
+        },
+        {
+          "assetId": "PKG-002_back",
+          "panel": "back",
+          "filePath": "packages/PKG-002/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 185.0,
+        "net_quantity": {
+          "value": 250,
+          "unit": "g"
+        },
+        "manufacturer_pin": "700001",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-003",
+      "name": "Parle-G Gold Biscuits 1 kg",
+      "category": "bakery",
+      "packFormat": "Flow Wrapper",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "flow_wrapper"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-003_front",
+          "panel": "front",
+          "filePath": "packages/PKG-003/front.png"
+        },
+        {
+          "assetId": "PKG-003_back",
+          "panel": "back",
+          "filePath": "packages/PKG-003/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 130.0,
+        "net_quantity": {
+          "value": 1,
+          "unit": "kg"
+        },
+        "manufacturer_pin": "400057",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-004",
+      "name": "Dabur Honey Bottle 500 g",
+      "category": "grocery",
+      "packFormat": "Cylindrical Bottle",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "cylindrical_bottle"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-004_front",
+          "panel": "front",
+          "filePath": "packages/PKG-004/front.png"
+        },
+        {
+          "assetId": "PKG-004_back",
+          "panel": "back",
+          "filePath": "packages/PKG-004/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 245.0,
+        "net_quantity": {
+          "value": 500,
+          "unit": "g"
+        },
+        "manufacturer_pin": "201010",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-005",
+      "name": "Tropicana Orange Juice 1 L",
+      "category": "beverages",
+      "packFormat": "Aseptic Brick",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "aseptic_brick"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-005_front",
+          "panel": "front",
+          "filePath": "packages/PKG-005/front.png"
+        },
+        {
+          "assetId": "PKG-005_back",
+          "panel": "back",
+          "filePath": "packages/PKG-005/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 125.0,
+        "net_quantity": {
+          "value": 1,
+          "unit": "l"
+        },
+        "manufacturer_pin": "122002",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-006",
+      "name": "Nivea Soft Cream 200 ml",
+      "category": "personal_care",
+      "packFormat": "Cylindrical Jar",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "cylindrical_jar"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-006_front",
+          "panel": "front",
+          "filePath": "packages/PKG-006/front.png"
+        },
+        {
+          "assetId": "PKG-006_back",
+          "panel": "back",
+          "filePath": "packages/PKG-006/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 299.0,
+        "net_quantity": {
+          "value": 200,
+          "unit": "ml"
+        },
+        "manufacturer_pin": "400093",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-007",
+      "name": "Reynolds Trimax Gel Pen 5 N",
+      "category": "stationery",
+      "packFormat": "Blister Card",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "blister_card"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-007_front",
+          "panel": "front",
+          "filePath": "packages/PKG-007/front.png"
+        },
+        {
+          "assetId": "PKG-007_back",
+          "panel": "back",
+          "filePath": "packages/PKG-007/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 225.0,
+        "net_quantity": {
+          "value": 5,
+          "unit": "N"
+        },
+        "manufacturer_pin": "600001",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-008",
+      "name": "Classmate Notebook Single Pack",
+      "category": "stationery",
+      "packFormat": "Shrink Sleeve",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "shrink_sleeve"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-008_front",
+          "panel": "front",
+          "filePath": "packages/PKG-008/front.png"
+        },
+        {
+          "assetId": "PKG-008_back",
+          "panel": "back",
+          "filePath": "packages/PKG-008/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 65.0,
+        "net_quantity": {
+          "value": 1,
+          "unit": "N"
+        },
+        "manufacturer_pin": "600032",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-009",
+      "name": "Surf Excel Matic Liquid 500 ml",
+      "category": "home_care",
+      "packFormat": "Stand-Up Pouch",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "stand-up_pouch"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-009_front",
+          "panel": "front",
+          "filePath": "packages/PKG-009/front.png"
+        },
+        {
+          "assetId": "PKG-009_back",
+          "panel": "back",
+          "filePath": "packages/PKG-009/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 115.0,
+        "net_quantity": {
+          "value": 500,
+          "unit": "ml"
+        },
+        "manufacturer_pin": "400099",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-010",
+      "name": "Amul Butter Carton 100 g",
+      "category": "dairy",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "tuck-end_carton"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-010_front",
+          "panel": "front",
+          "filePath": "packages/PKG-010/front.png"
+        },
+        {
+          "assetId": "PKG-010_back",
+          "panel": "back",
+          "filePath": "packages/PKG-010/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 60.0,
+        "net_quantity": {
+          "value": 100,
+          "unit": "g"
+        },
+        "manufacturer_pin": "388001",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-011",
+      "name": "Apsara Extra Dark Pencils 10 N",
+      "category": "stationery",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "tuck-end_carton"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-011_front",
+          "panel": "front",
+          "filePath": "packages/PKG-011/front.png"
+        },
+        {
+          "assetId": "PKG-011_back",
+          "panel": "back",
+          "filePath": "packages/PKG-011/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 80.0,
+        "net_quantity": {
+          "value": 10,
+          "unit": "N"
+        },
+        "manufacturer_pin": "400001",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-012",
+      "name": "MTR Sambar Masala 100 g",
+      "category": "spices",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "compliant",
+        "multi_panel",
+        "tuck-end_carton"
+      ],
+      "pdpDimensions": {
+        "pdpWidth": 110,
+        "pdpHeight": 165,
+        "unit": "mm"
+      },
+      "assets": [
+        {
+          "assetId": "PKG-012_front",
+          "panel": "front",
+          "filePath": "packages/PKG-012/front.png"
+        },
+        {
+          "assetId": "PKG-012_back",
+          "panel": "back",
+          "filePath": "packages/PKG-012/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 72.0,
+        "net_quantity": {
+          "value": 100,
+          "unit": "g"
+        },
+        "manufacturer_pin": "560099",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant",
+        "BR-CONT-102": "compliant",
+        "LM-FONT-006": "not_evaluated"
+      }
+    },
+    {
+      "caseId": "PKG-013",
+      "name": "Kissan Tomato Ketchup 500 g",
+      "category": "fmcg",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "three_panel_complementary"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-013_front",
+          "panel": "front",
+          "filePath": "packages/PKG-013/front.png"
+        },
+        {
+          "assetId": "PKG-013_back",
+          "panel": "back",
+          "filePath": "packages/PKG-013/back.png"
+        },
+        {
+          "assetId": "PKG-013_side",
+          "panel": "side",
+          "filePath": "packages/PKG-013/side.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 120.0,
+        "net_quantity": {
+          "value": 500,
+          "unit": "g"
+        },
+        "manufacturer_pin": "400099",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant"
+      }
+    },
+    {
+      "caseId": "PKG-014",
+      "name": "Maggi Masala Noodles 280 g",
+      "category": "fmcg",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "three_panel_complementary"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-014_front",
+          "panel": "front",
+          "filePath": "packages/PKG-014/front.png"
+        },
+        {
+          "assetId": "PKG-014_back",
+          "panel": "back",
+          "filePath": "packages/PKG-014/back.png"
+        },
+        {
+          "assetId": "PKG-014_side",
+          "panel": "side",
+          "filePath": "packages/PKG-014/side.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 56.0,
+        "net_quantity": {
+          "value": 280,
+          "unit": "g"
+        },
+        "manufacturer_pin": "122002",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant"
+      }
+    },
+    {
+      "caseId": "PKG-015",
+      "name": "Colgate Dental Cream 150 g",
+      "category": "fmcg",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "three_panel_complementary"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-015_front",
+          "panel": "front",
+          "filePath": "packages/PKG-015/front.png"
+        },
+        {
+          "assetId": "PKG-015_back",
+          "panel": "back",
+          "filePath": "packages/PKG-015/back.png"
+        },
+        {
+          "assetId": "PKG-015_side",
+          "panel": "side",
+          "filePath": "packages/PKG-015/side.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 98.0,
+        "net_quantity": {
+          "value": 150,
+          "unit": "g"
+        },
+        "manufacturer_pin": "400076",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant"
+      }
+    },
+    {
+      "caseId": "PKG-016",
+      "name": "Dettol Antiseptic Liquid 250 ml",
+      "category": "fmcg",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "three_panel_complementary"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-016_front",
+          "panel": "front",
+          "filePath": "packages/PKG-016/front.png"
+        },
+        {
+          "assetId": "PKG-016_back",
+          "panel": "back",
+          "filePath": "packages/PKG-016/back.png"
+        },
+        {
+          "assetId": "PKG-016_side",
+          "panel": "side",
+          "filePath": "packages/PKG-016/side.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 145.0,
+        "net_quantity": {
+          "value": 250,
+          "unit": "ml"
+        },
+        "manufacturer_pin": "122002",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant",
+        "LM-CARE-004": "compliant",
+        "LM-COO-005": "compliant"
+      }
+    },
+    {
+      "caseId": "PKG-017",
+      "name": "Snack Pack Missing Tax Clause",
+      "category": "snacks",
+      "packFormat": "Flow Wrapper",
+      "tags": [
+        "non_compliance",
+        "missing_tax_clause"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-017_back",
+          "panel": "back",
+          "filePath": "packages/PKG-017/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 40.0,
+        "net_quantity": {
+          "value": 90,
+          "unit": "g"
+        },
+        "manufacturer_pin": "411001",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "potential_non_compliance",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant"
+      }
+    },
+    {
+      "caseId": "PKG-018",
+      "name": "Carton Missing 6-Digit PIN Code",
+      "category": "stationery",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "non_compliance",
+        "missing_pin"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-018_back",
+          "panel": "back",
+          "filePath": "packages/PKG-018/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 95.0,
+        "net_quantity": {
+          "value": 12,
+          "unit": "N"
+        },
+        "manufacturer_pin": null,
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-MFR-003": "potential_non_compliance"
+      }
+    },
+    {
+      "caseId": "PKG-019",
+      "name": "Bottle Missing Country of Origin",
+      "category": "beverages",
+      "packFormat": "Cylindrical Bottle",
+      "tags": [
+        "missing_declaration",
+        "missing_coo"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-019_back",
+          "panel": "back",
+          "filePath": "packages/PKG-019/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 70.0,
+        "net_quantity": {
+          "value": 500,
+          "unit": "ml"
+        },
+        "manufacturer_pin": "560001",
+        "country_of_origin": null,
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-COO-005": "review_required"
+      }
+    },
+    {
+      "caseId": "PKG-020",
+      "name": "Partial Consumer Care Missing Email",
+      "category": "grocery",
+      "packFormat": "Stand-Up Pouch",
+      "tags": [
+        "incomplete_care"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-020_back",
+          "panel": "back",
+          "filePath": "packages/PKG-020/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 110.0,
+        "net_quantity": {
+          "value": 500,
+          "unit": "g"
+        },
+        "manufacturer_pin": "302001",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-CARE-004": "review_required"
+      }
+    },
+    {
+      "caseId": "PKG-021",
+      "name": "Front vs Back Net Quantity Conflict",
+      "category": "snacks",
+      "packFormat": "Stand-Up Pouch",
+      "tags": [
+        "conflict",
+        "net_quantity_conflict"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-021_front",
+          "panel": "front",
+          "filePath": "packages/PKG-021/front.png"
+        },
+        {
+          "assetId": "PKG-021_back",
+          "panel": "back",
+          "filePath": "packages/PKG-021/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 50.0,
+        "net_quantity_conflict": true,
+        "manufacturer_pin": "110001",
+        "country_of_origin": "India"
+      },
+      "expectedRuleOutcomes": {
+        "LM-QTY-002": "review_required"
+      }
+    },
+    {
+      "caseId": "PKG-022",
+      "name": "Front vs Back MRP Conflict",
+      "category": "stationery",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "conflict",
+        "mrp_conflict"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-022_front",
+          "panel": "front",
+          "filePath": "packages/PKG-022/front.png"
+        },
+        {
+          "assetId": "PKG-022_back",
+          "panel": "back",
+          "filePath": "packages/PKG-022/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp_conflict": true,
+        "net_quantity": {
+          "value": 4,
+          "unit": "N"
+        },
+        "manufacturer_pin": "400001",
+        "country_of_origin": "India"
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "review_required"
+      }
+    },
+    {
+      "caseId": "PKG-023",
+      "name": "Split Multi-Line MRP and Address",
+      "category": "grocery",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "multiline_split",
+        "spaced_pin"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-023_back",
+          "panel": "back",
+          "filePath": "packages/PKG-023/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 85.0,
+        "net_quantity": {
+          "value": 200,
+          "unit": "g"
+        },
+        "manufacturer_pin": "500081",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-MFR-003": "compliant"
+      }
+    },
+    {
+      "caseId": "PKG-024",
+      "name": "Multipack Compound Net Quantity",
+      "category": "stationery",
+      "packFormat": "Blister Card",
+      "tags": [
+        "multipack"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-024_back",
+          "panel": "back",
+          "filePath": "packages/PKG-024/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 90.0,
+        "net_quantity": {
+          "value": 10,
+          "unit": "N"
+        },
+        "manufacturer_pin": "600002",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant"
+      }
+    },
+    {
+      "caseId": "PKG-025",
+      "name": "Severe Gaussian Blur Degradation",
+      "category": "snacks",
+      "packFormat": "Stand-Up Pouch",
+      "tags": [
+        "degraded",
+        "blur_warning"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-025_back",
+          "panel": "back",
+          "filePath": "packages/PKG-025/back.jpg"
+        }
+      ],
+      "expectedFields": {
+        "degraded": true
+      },
+      "expectedRuleOutcomes": {
+        "expect_no_false_violation": true
+      }
+    },
+    {
+      "caseId": "PKG-026",
+      "name": "Reflective Foil Glare Over Consumer Care",
+      "category": "snacks",
+      "packFormat": "Stand-Up Pouch",
+      "tags": [
+        "reflective_glare",
+        "abstention"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-026_back",
+          "panel": "back",
+          "filePath": "packages/PKG-026/back.jpg"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 55.0,
+        "net_quantity": {
+          "value": 140,
+          "unit": "g"
+        },
+        "manufacturer_pin": "452001",
+        "country_of_origin": "India"
+      },
+      "expectedRuleOutcomes": {
+        "LM-CARE-004": "review_required"
+      }
+    },
+    {
+      "caseId": "PKG-027",
+      "name": "Low Contrast Gray-on-Gray Substrate",
+      "category": "personal_care",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "low_contrast"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-027_back",
+          "panel": "back",
+          "filePath": "packages/PKG-027/back.png"
+        }
+      ],
+      "expectedFields": {
+        "low_contrast": true
+      },
+      "expectedRuleOutcomes": {
+        "BR-CONT-102": "potential_non_compliance"
+      }
+    },
+    {
+      "caseId": "PKG-028",
+      "name": "EXIF Rotated 90deg Smartphone Proof",
+      "category": "grocery",
+      "packFormat": "Stand-Up Pouch",
+      "tags": [
+        "exif_rotated"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-028_back",
+          "panel": "back",
+          "filePath": "packages/PKG-028/back_rotated.jpg"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 75.0,
+        "net_quantity": {
+          "value": 250,
+          "unit": "g"
+        },
+        "manufacturer_pin": "682001",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant"
+      }
+    },
+    {
+      "caseId": "PKG-029",
+      "name": "Oversized 2600x1800 High-Res Dieline",
+      "category": "beverages",
+      "packFormat": "Aseptic Brick",
+      "tags": [
+        "oversized_downscale"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-029_back",
+          "panel": "back",
+          "filePath": "packages/PKG-029/back_hires.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 110.0,
+        "net_quantity": {
+          "value": 1,
+          "unit": "l"
+        },
+        "manufacturer_pin": "500001",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant"
+      }
+    },
+    {
+      "caseId": "PKG-030",
+      "name": "Bilingual Prefixed Declaration Format",
+      "category": "grocery",
+      "packFormat": "Stand-Up Pouch",
+      "tags": [
+        "bilingual"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-030_back",
+          "panel": "back",
+          "filePath": "packages/PKG-030/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 45.0,
+        "net_quantity": {
+          "value": 500,
+          "unit": "g"
+        },
+        "manufacturer_pin": "462001",
+        "country_of_origin": "India",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-QTY-002": "compliant",
+        "LM-MFR-003": "compliant"
+      }
+    },
+    {
+      "caseId": "PKG-031",
+      "name": "Low-Resolution Thumbnail Proof (<480px)",
+      "category": "stationery",
+      "packFormat": "Blister Card",
+      "tags": [
+        "low_resolution"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-031_back",
+          "panel": "back",
+          "filePath": "packages/PKG-031/back_lowres.png"
+        }
+      ],
+      "expectedFields": {
+        "low_res": true
+      },
+      "expectedRuleOutcomes": {
+        "expect_resolution_warning": true
+      }
+    },
+    {
+      "caseId": "PKG-032",
+      "name": "Imported Commodity With Foreign Origin",
+      "category": "electronics_accessories",
+      "packFormat": "Tuck-End Carton",
+      "tags": [
+        "imported_commodity"
+      ],
+      "pdpDimensions": null,
+      "assets": [
+        {
+          "assetId": "PKG-032_back",
+          "panel": "back",
+          "filePath": "packages/PKG-032/back.png"
+        }
+      ],
+      "expectedFields": {
+        "mrp": 499.0,
+        "net_quantity": {
+          "value": 1,
+          "unit": "N"
+        },
+        "manufacturer_pin": "400013",
+        "country_of_origin": "Vietnam",
+        "consumer_care": true
+      },
+      "expectedRuleOutcomes": {
+        "LM-MRP-001": "compliant",
+        "LM-COO-005": "compliant",
+        "LM-MFR-003": "compliant"
+      }
+    }
+  ]
+}

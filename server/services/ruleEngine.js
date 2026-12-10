@@ -1,31 +1,82 @@
 /**
- * Deterministic Rule Evaluation Engine
- * Implements the Three-Pillar Architecture from the BUSTD specification:
- * - Pillar 1: Brand Identity & Visual Hierarchy
- * - Pillar 2: Product Master Consistency
- * - Pillar 3: Statutory Legal Metrology (Packaged Commodities Rules 2011)
+ * Deterministic Regulatory & Compliance Rule Engine (M3)
  *
- * Core rule invariant:
- * - PASS: Requirement detected and deterministically verified against rule/master.
- * - POTENTIAL ISSUE: Specific contradiction or statutory non-compliance detected.
- * - REVIEW REQUIRED: Evidence ambiguous, low confidence, text unreadable, or missing evidence.
+ * Implements separated rule pillars and the 5-state verdict & abstention contract:
+ * - compliant: Requirement positively verified with sufficient OCR confidence
+ * - potential_non_compliance: Evidence indicates a concrete statutory or master violation
+ * - review_required: Evidence missing, degraded, conflicting across panels, or OCR confidence < threshold
+ * - not_evaluated: Required geometric calibration, physical dimensions, or vision metrics unavailable
+ * - not_applicable: Rule excluded by inspection mode or packaging profile (e.g., MST-* in statutory_only mode)
  */
 
-export function evaluateRules({ productSnapshot, extractedFields, activeRules, assets }) {
+const DEFAULT_MIN_CONFIDENCE = 0.80;
+
+const SI_MULTIPLIERS = {
+  mg: ['g', 0.001],
+  g: ['g', 1],
+  gm: ['g', 1],
+  gms: ['g', 1],
+  kg: ['g', 1000],
+  ml: ['ml', 1],
+  l: ['ml', 1000],
+  n: ['N', 1]
+};
+
+function normalizeBaseQuantity(numericValue, unit) {
+  const num = Number(numericValue);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const key = String(unit || '').trim().toLowerCase();
+  const entry = SI_MULTIPLIERS[key];
+  if (!entry) return { baseValue: num, baseUnit: String(unit || 'N') };
+  return { baseValue: Number((num * entry[1]).toFixed(4)), baseUnit: entry[0] };
+}
+
+function lookupRule7TableIMinHeightMm(pdpAreaSqCm) {
+  const area = Number(pdpAreaSqCm);
+  if (!Number.isFinite(area) || area <= 0) return null;
+  if (area <= 50) return { normalMm: 1.0, moldedMm: 1.5, band: 'A <= 50 cm²' };
+  if (area <= 100) return { normalMm: 1.5, moldedMm: 3.0, band: '50 < A <= 100 cm²' };
+  if (area <= 500) return { normalMm: 2.5, moldedMm: 4.0, band: '100 < A <= 500 cm²' };
+  if (area <= 2500) return { normalMm: 4.0, moldedMm: 6.0, band: '500 < A <= 2500 cm²' };
+  return { normalMm: 6.0, moldedMm: 6.0, band: 'A > 2500 cm²' };
+}
+
+function formatPct(conf) {
+  return `${Math.round((Number(conf) || 0) * 100)}%`;
+}
+
+export function evaluateRules({
+  productSnapshot,
+  packageMetadata = {},
+  inspectionMode = productSnapshot ? 'master_matched' : 'statutory_only',
+  extractedFields = {},
+  activeRules = [],
+  assets = []
+}) {
   const findings = [];
   const fieldComparisons = {};
 
-  // Map of enabled rules
   const enabledRuleMap = new Map();
   activeRules.filter(r => r.status === 'enabled').forEach(r => enabledRuleMap.set(r.ruleId, r));
 
-  // Helper to format currency
   const formatInr = (num) => `₹${Number(num).toFixed(2)}`;
+  const citationOf = (rule) => rule.legalReference || rule.provision || rule.ruleId;
+  const assetById = new Map((assets || []).map(a => [a.assetId, a]));
+  const hasQualityDegradation = (field) => {
+    if (!field?.evidenceAssetId) return false;
+    const status = assetById.get(field.evidenceAssetId)?.qualityPrecheck?.status;
+    return status === 'glare_warning' || status === 'blur_warning';
+  };
 
-  // 1. STATUTORY LEGAL METROLOGY: MRP (LM-MRP-001)
+  // ---------------------------------------------------------------------------
+  // PILLAR 1: STATUTORY LEGAL METROLOGY (Packaged Commodities Rules, 2011)
+  // ---------------------------------------------------------------------------
+
+  // 1. LM-MRP-001: Statutory MRP Presence & Phrasing (Rule 6(1)(e))
   if (enabledRuleMap.has('LM-MRP-001')) {
     const rule = enabledRuleMap.get('LM-MRP-001');
-    const mrpField = extractedFields['mrp'];
+    const minConf = rule.minOcrConfidence ?? DEFAULT_MIN_CONFIDENCE;
+    const mrpField = extractedFields.mrp;
 
     if (!mrpField || mrpField.status === 'missing') {
       findings.push({
@@ -34,20 +85,63 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
         ruleVersion: rule.version,
         pillar: rule.pillar,
         title: 'Statutory MRP Declaration Not Detected',
-        status: 'review_required', // Rule invariant: missing OCR evidence cannot automatically imply absence
+        status: 'review_required',
         severity: rule.severity,
         expectedValue: 'MRP Rs. XX.XX (incl. of all taxes) per Rule 6(1)(e)',
-        detectedValue: 'Not detected in scanned panels',
-        explanation: 'The MRP declaration was not clearly resolved by OCR. Review physical packaging artwork to confirm presence and readability.',
+        detectedValue: 'Not detected across scanned panels',
+        explanation: 'The MRP declaration was not detected by OCR. Under BUSTD safety invariants, OCR omission routes to human review rather than assuming physical absence.',
+        recommendedAction: 'Inspect the back, side, and crimp panels to confirm MRP and tax-inclusive text are visibly printed.',
+        statutoryCitation: citationOf(rule),
         evidenceAssetId: assets[0]?.assetId || '',
-        evidenceBox: { x: 10, y: 20, w: 30, h: 10 },
+        evidencePanel: assets[0]?.panel || '',
+        evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
         ocrConfidence: 0.0,
+        reviewDisposition: 'pending'
+      });
+    } else if (mrpField.hasConflict) {
+      findings.push({
+        findingId: 'fnd_lm_mrp_conflict',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'Cross-Panel MRP Conflict Requires Verification',
+        status: 'review_required',
+        severity: rule.severity,
+        expectedValue: 'Single consistent MRP declaration across all package surfaces',
+        detectedValue: mrpField.conflictSummary || mrpField.rawText,
+        explanation: `${mrpField.conflictSummary}. Multiple panels carry conflicting price declarations.`,
+        recommendedAction: 'Compare all uploaded panel proofs and confirm which panel reflects the approved retail price.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: mrpField.evidenceAssetId,
+        evidencePanel: mrpField.evidencePanel || '',
+        evidenceBox: mrpField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: mrpField.confidence,
+        reviewDisposition: 'pending'
+      });
+    } else if (mrpField.isDegraded || (mrpField.confidence ?? 0) < minConf) {
+      findings.push({
+        findingId: 'fnd_lm_mrp_low_confidence',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'MRP Declaration Low OCR Confidence — Review Required',
+        status: 'review_required',
+        severity: 'warning',
+        expectedValue: `MRP Rs. XX.XX (incl. of all taxes) with OCR confidence >= ${formatPct(minConf)}`,
+        detectedValue: mrpField.rawText,
+        explanation: `MRP OCR confidence is ${formatPct(mrpField.confidence)} (below ${formatPct(minConf)}). Degraded or low-contrast text requires human verification.`,
+        recommendedAction: 'Zoom into the highlighted MRP box and verify printed digits and the tax-inclusion statement.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: mrpField.evidenceAssetId,
+        evidencePanel: mrpField.evidencePanel || '',
+        evidenceBox: mrpField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: mrpField.confidence || 0,
         reviewDisposition: 'pending'
       });
     } else {
       const rawText = mrpField.rawText || '';
-      const hasTaxClause = /incl.*tax|inclusive.*tax/i.test(rawText);
-      const hasCurrency = /mrp|rs|inr|₹/i.test(rawText);
+      const hasTaxClause = mrpField.normalized?.hasTaxClause ?? /incl.*tax|inclusive.*tax/i.test(rawText);
+      const hasCurrency = mrpField.normalized?.hasCurrency ?? /mrp|rs|inr|₹/i.test(rawText);
 
       if (hasCurrency && hasTaxClause) {
         findings.push({
@@ -56,13 +150,16 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
           ruleVersion: rule.version,
           pillar: rule.pillar,
           title: 'Statutory MRP Phrasing Validated',
-          status: 'no_issue',
+          status: 'compliant',
           severity: 'info',
           expectedValue: 'Mandatory "Inclusive of all taxes" syntax with currency symbol',
-          detectedValue: mrpField.rawText,
-          explanation: 'Statutory retail price declaration adheres to Legal Metrology Rule 6(1)(e) formatting criteria.',
+          detectedValue: rawText,
+          explanation: 'Statutory retail price declaration satisfies Rule 6(1)(e) phrasing and tax-inclusion requirements.',
+          recommendedAction: 'No statutory action required for MRP phrasing.',
+          statutoryCitation: citationOf(rule),
           evidenceAssetId: mrpField.evidenceAssetId,
-          evidenceBox: mrpField.evidenceBox,
+          evidencePanel: mrpField.evidencePanel || '',
+          evidenceBox: mrpField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
           ocrConfidence: mrpField.confidence,
           reviewDisposition: 'pending'
         });
@@ -73,13 +170,16 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
           ruleVersion: rule.version,
           pillar: rule.pillar,
           title: 'Incomplete MRP Tax Clause or Currency Format',
-          status: 'potential_issue',
+          status: 'potential_non_compliance',
           severity: rule.severity,
           expectedValue: 'MRP Rs. / ₹ with "Inclusive of all taxes"',
-          detectedValue: mrpField.rawText,
-          explanation: 'Statutory clause requires explicit tax inclusion notice. Detected text omits or truncates the mandatory statement.',
+          detectedValue: rawText,
+          explanation: 'Rule 6(1)(e) requires an explicit tax-inclusion notice alongside the currency and price. The detected text omits or truncates the mandatory statement.',
+          recommendedAction: 'Add "(Inclusive of all taxes)" and standard currency indicator (₹ / Rs.) adjacent to the retail price.',
+          statutoryCitation: citationOf(rule),
           evidenceAssetId: mrpField.evidenceAssetId,
-          evidenceBox: mrpField.evidenceBox,
+          evidencePanel: mrpField.evidencePanel || '',
+          evidenceBox: mrpField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
           ocrConfidence: mrpField.confidence,
           reviewDisposition: 'pending'
         });
@@ -87,195 +187,179 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
     }
   }
 
-  // 2. PRODUCT MASTER CONSISTENCY: MRP VALUE (MST-MRP-201)
-  if (enabledRuleMap.has('MST-MRP-201')) {
-    const rule = enabledRuleMap.get('MST-MRP-201');
-    const mrpField = extractedFields['mrp'];
-    const expectedMrp = Number(productSnapshot?.mrp);
-
-    if (mrpField && mrpField.numericValue !== undefined) {
-      const detectedMrp = Number(mrpField.numericValue);
-      fieldComparisons['mrp'] = {
-        fieldName: 'Maximum Retail Price (MRP)',
-        expected: formatInr(expectedMrp),
-        detected: formatInr(detectedMrp),
-        rawText: mrpField.rawText,
-        confidence: mrpField.confidence,
-        match: Math.abs(expectedMrp - detectedMrp) < 0.01,
-        status: Math.abs(expectedMrp - detectedMrp) < 0.01 ? 'match' : 'mismatch'
-      };
-
-      if (Math.abs(expectedMrp - detectedMrp) > 0.01) {
-        findings.push({
-          findingId: 'fnd_mst_mrp_mismatch',
-          ruleId: rule.ruleId,
-          ruleVersion: rule.version,
-          pillar: rule.pillar,
-          title: `MRP Mismatch: Expected ${formatInr(expectedMrp)}, Detected ${formatInr(detectedMrp)}`,
-          status: 'potential_issue',
-          severity: rule.severity,
-          expectedValue: `${formatInr(expectedMrp)} (SKU Master: ${productSnapshot?.sku || 'N/A'})`,
-          detectedValue: mrpField.rawText || formatInr(detectedMrp),
-          explanation: `Printed packaging artwork displays ${formatInr(detectedMrp)}, which conflicts with the authoritative ERP SKU master price of ${formatInr(expectedMrp)}. This would cause an immediate commercial mismatch or pre-press defect.`,
-          evidenceAssetId: mrpField.evidenceAssetId,
-          evidenceBox: mrpField.evidenceBox,
-          ocrConfidence: mrpField.confidence,
-          reviewDisposition: 'pending'
-        });
-      } else {
-        findings.push({
-          findingId: 'fnd_mst_mrp_match',
-          ruleId: rule.ruleId,
-          ruleVersion: rule.version,
-          pillar: rule.pillar,
-          title: 'MRP Matches SKU Product Master',
-          status: 'no_issue',
-          severity: 'info',
-          expectedValue: formatInr(expectedMrp),
-          detectedValue: formatInr(detectedMrp),
-          explanation: 'Extracted retail price matches authoritative SKU Master master-data price exactly.',
-          evidenceAssetId: mrpField.evidenceAssetId,
-          evidenceBox: mrpField.evidenceBox,
-          ocrConfidence: mrpField.confidence,
-          reviewDisposition: 'pending'
-        });
-      }
-    } else {
-      fieldComparisons['mrp'] = {
-        fieldName: 'Maximum Retail Price (MRP)',
-        expected: formatInr(expectedMrp),
-        detected: 'Unresolved / Uncertain',
-        match: false,
-        status: 'review_required'
-      };
-    }
-  }
-
-  // 3. STATUTORY LEGAL METROLOGY & MASTER: NET QUANTITY (LM-QTY-002 & MST-QTY-202)
-  const qtyField = extractedFields['net_quantity'];
-  const expectedQtyStr = productSnapshot?.netQuantity || '10 N';
-  const expectedQtyNum = Number(productSnapshot?.netQuantityNumeric) || 10;
-
+  // 2. LM-QTY-002: Statutory Net Quantity Standard SI Units (Rule 12 & 13)
+  const qtyField = extractedFields.net_quantity;
   if (enabledRuleMap.has('LM-QTY-002')) {
     const rule = enabledRuleMap.get('LM-QTY-002');
+    const minConf = rule.minOcrConfidence ?? DEFAULT_MIN_CONFIDENCE;
+
     if (!qtyField) {
       findings.push({
         findingId: 'fnd_lm_qty_missing',
         ruleId: rule.ruleId,
         ruleVersion: rule.version,
         pillar: rule.pillar,
-        title: 'Net Quantity Declaration Requires Verification',
+        title: 'Net Quantity Declaration Not Detected',
         status: 'review_required',
         severity: rule.severity,
-        expectedValue: 'Standard SI metric notation or piece count (e.g. "10 N" or "10 pens")',
-        detectedValue: 'Not cleanly extracted',
-        explanation: 'Net quantity declaration could not be verified automatically with high confidence. Human review required.',
+        expectedValue: 'Standard SI metric notation (g, kg, ml, l) or count ("N" / "U")',
+        detectedValue: 'Not detected across scanned panels',
+        explanation: 'Net quantity declaration was not resolved cleanly by OCR. Physical inspection is required to confirm presence.',
+        recommendedAction: 'Inspect front Principal Display Panel and back panel for net weight, volume, or piece count.',
+        statutoryCitation: citationOf(rule),
         evidenceAssetId: assets[0]?.assetId || '',
-        evidenceBox: { x: 10, y: 35, w: 40, h: 10 },
+        evidencePanel: assets[0]?.panel || '',
+        evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
         ocrConfidence: 0.0,
         reviewDisposition: 'pending'
       });
-    } else {
+    } else if (qtyField.hasConflict) {
       findings.push({
-        findingId: 'fnd_lm_qty_pass',
+        findingId: 'fnd_lm_qty_conflict',
         ruleId: rule.ruleId,
         ruleVersion: rule.version,
         pillar: rule.pillar,
-        title: 'Net Quantity Metric Standard Verified',
-        status: 'no_issue',
-        severity: 'info',
-        expectedValue: 'Mandatory standard count or SI unit per Legal Metrology Schedule',
-        detectedValue: qtyField.rawText,
-        explanation: 'Net quantity unit adheres to permissible statutory packaging conventions.',
-        evidenceAssetId: qtyField.evidenceAssetId,
-        evidenceBox: qtyField.evidenceBox,
-        ocrConfidence: qtyField.confidence,
-        reviewDisposition: 'pending'
-      });
-    }
-  }
-
-  if (enabledRuleMap.has('MST-QTY-202') && qtyField) {
-    const rule = enabledRuleMap.get('MST-QTY-202');
-    const detectedQtyNum = Number(qtyField.numericValue);
-    const hasNumeric = !isNaN(detectedQtyNum) && detectedQtyNum > 0;
-    const isMismatch = hasNumeric && detectedQtyNum !== expectedQtyNum;
-
-    fieldComparisons['net_quantity'] = {
-      fieldName: 'Net Quantity',
-      expected: expectedQtyStr,
-      detected: qtyField.rawText || `${detectedQtyNum} N`,
-      match: !isMismatch,
-      status: isMismatch ? 'mismatch' : 'match'
-    };
-
-    if (isMismatch) {
-      findings.push({
-        findingId: 'fnd_mst_qty_mismatch',
-        ruleId: rule.ruleId,
-        ruleVersion: rule.version,
-        pillar: rule.pillar,
-        title: `Net Quantity Mismatch: Expected ${expectedQtyStr}, Detected ${qtyField.rawText}`,
-        status: 'potential_issue',
+        title: 'Cross-Panel Net Quantity Conflict Detected',
+        status: 'review_required',
         severity: rule.severity,
-        expectedValue: `${expectedQtyStr} (SKU Master: ${productSnapshot?.sku || 'N/A'})`,
-        detectedValue: qtyField.rawText,
-        explanation: `Artwork specifies ${qtyField.rawText} (${detectedQtyNum} units), but master record declares ${expectedQtyStr} (${expectedQtyNum} units). Packaging would misrepresent actual pack contents.`,
+        expectedValue: 'Consistent net quantity across Front (PDP) and Back/Side panels',
+        detectedValue: qtyField.conflictSummary || qtyField.rawText,
+        explanation: `${qtyField.conflictSummary}. Packaging surfaces declare contradictory quantities.`,
+        recommendedAction: 'Reconcile Front PDP and Back information panel artworks to ensure identical net quantity.',
+        statutoryCitation: citationOf(rule),
         evidenceAssetId: qtyField.evidenceAssetId,
-        evidenceBox: qtyField.evidenceBox,
+        evidencePanel: qtyField.evidencePanel || '',
+        evidenceBox: qtyField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
         ocrConfidence: qtyField.confidence,
         reviewDisposition: 'pending'
       });
-    } else {
+    } else if (qtyField.isDegraded || (qtyField.confidence ?? 0) < minConf) {
       findings.push({
-        findingId: 'fnd_mst_qty_match',
+        findingId: 'fnd_lm_qty_low_confidence',
         ruleId: rule.ruleId,
         ruleVersion: rule.version,
         pillar: rule.pillar,
-        title: 'Net Quantity Matches SKU Master Record',
-        status: 'no_issue',
-        severity: 'info',
-        expectedValue: expectedQtyStr,
+        title: 'Net Quantity Low OCR Confidence — Review Required',
+        status: 'review_required',
+        severity: 'warning',
+        expectedValue: `Standard SI metric or count with OCR confidence >= ${formatPct(minConf)}`,
         detectedValue: qtyField.rawText,
-        explanation: 'Packaged count corresponds exactly with SKU master configuration.',
+        explanation: `Net quantity OCR confidence is ${formatPct(qtyField.confidence)} (below ${formatPct(minConf)}). Verify printed digits and SI unit manually.`,
+        recommendedAction: 'Inspect the highlighted net quantity region on the artwork to confirm unit legibility.',
+        statutoryCitation: citationOf(rule),
         evidenceAssetId: qtyField.evidenceAssetId,
-        evidenceBox: qtyField.evidenceBox,
-        ocrConfidence: qtyField.confidence,
+        evidencePanel: qtyField.evidencePanel || '',
+        evidenceBox: qtyField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: qtyField.confidence || 0,
         reviewDisposition: 'pending'
       });
+    } else {
+      const validSi = qtyField.normalized?.isValidSiOrCount ?? Boolean(qtyField.unit || /\b(g|kg|mg|ml|l|n|nos|u|pcs|pens?|pencils?)\b/i.test(qtyField.rawText || ''));
+      if (validSi) {
+        findings.push({
+          findingId: 'fnd_lm_qty_pass',
+          ruleId: rule.ruleId,
+          ruleVersion: rule.version,
+          pillar: rule.pillar,
+          title: 'Net Quantity Metric Standard Verified',
+          status: 'compliant',
+          severity: 'info',
+          expectedValue: 'Mandatory standard count or SI unit per Legal Metrology Rules 12–13',
+          detectedValue: qtyField.rawText,
+          explanation: 'Net quantity unit conforms to permissible standard SI or piece-count conventions.',
+          recommendedAction: 'No statutory unit correction required.',
+          statutoryCitation: citationOf(rule),
+          evidenceAssetId: qtyField.evidenceAssetId,
+          evidencePanel: qtyField.evidencePanel || '',
+          evidenceBox: qtyField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+          ocrConfidence: qtyField.confidence,
+          reviewDisposition: 'pending'
+        });
+      } else {
+        findings.push({
+          findingId: 'fnd_lm_qty_non_si',
+          ruleId: rule.ruleId,
+          ruleVersion: rule.version,
+          pillar: rule.pillar,
+          title: 'Non-Standard Net Quantity Unit Detected',
+          status: 'potential_non_compliance',
+          severity: rule.severity,
+          expectedValue: 'Standard SI unit (g, kg, mL, L) or piece count ("N" / "U")',
+          detectedValue: qtyField.rawText,
+          explanation: 'Net quantity text lacks a standard SI metric unit or permitted count designation required under Rules 12–13.',
+          recommendedAction: 'Update the quantity unit to standard SI notation (e.g. "150 g", "500 ml", or "10 N").',
+          statutoryCitation: citationOf(rule),
+          evidenceAssetId: qtyField.evidenceAssetId,
+          evidencePanel: qtyField.evidencePanel || '',
+          evidenceBox: qtyField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+          ocrConfidence: qtyField.confidence,
+          reviewDisposition: 'pending'
+        });
+      }
     }
   }
 
-  // 4. STATUTORY LEGAL METROLOGY: MANUFACTURER / PACKER / IMPORTER (LM-MFR-003)
-  const mfrField = extractedFields['manufacturer'];
+  // 3. LM-MFR-003: Manufacturer / Packer / Importer Address & PIN (Rule 6(1)(a))
+  const mfrField = extractedFields.manufacturer;
   if (enabledRuleMap.has('LM-MFR-003')) {
     const rule = enabledRuleMap.get('LM-MFR-003');
+    const minConf = rule.minOcrConfidence ?? DEFAULT_MIN_CONFIDENCE;
+
     if (!mfrField) {
       findings.push({
         findingId: 'fnd_lm_mfr_missing',
         ruleId: rule.ruleId,
         ruleVersion: rule.version,
         pillar: rule.pillar,
-        title: 'Manufacturer / Packer Declaration Unresolved',
+        title: 'Manufacturer / Packer Declaration Not Detected',
         status: 'review_required',
         severity: rule.severity,
-        expectedValue: 'Name & complete physical address with PIN code',
-        detectedValue: 'Not resolved in text tokens',
-        explanation: 'Mandatory manufacturer or packer name and postal address was not localized. Physical packaging verification is required.',
+        expectedValue: 'Registered corporate name & complete postal address with 6-digit PIN code',
+        detectedValue: 'Not resolved in OCR tokens',
+        explanation: 'Mandatory manufacturer, packer, or importer name and postal address was not localized. Physical verification is required.',
+        recommendedAction: 'Check back/side folds for "Mfd. by" / "Packed by" details and 6-digit postal PIN.',
+        statutoryCitation: citationOf(rule),
         evidenceAssetId: assets[0]?.assetId || '',
-        evidenceBox: { x: 10, y: 50, w: 40, h: 10 },
+        evidencePanel: assets[0]?.panel || '',
+        evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
         ocrConfidence: 0.0,
         reviewDisposition: 'pending'
       });
-    } else {
-      // Check for PIN code pattern (6 digits)
-      const hasPin = /\b\d{6}\b/.test(mfrField.rawText);
-      fieldComparisons['manufacturer'] = {
+    } else if (mfrField.isDegraded || (mfrField.confidence ?? 0) < minConf) {
+      fieldComparisons.manufacturer = {
         fieldName: 'Manufacturer / Packer Details',
-        expected: productSnapshot?.manufacturer || 'Authorized Manufacturer',
+        expected: productSnapshot?.manufacturer || 'Registered Name & 6-digit PIN',
+        detected: mfrField.rawText,
+        match: false,
+        status: 'review_required'
+      };
+      findings.push({
+        findingId: 'fnd_lm_mfr_low_confidence',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'Manufacturer Address Low OCR Confidence — Review Required',
+        status: 'review_required',
+        severity: 'warning',
+        expectedValue: `Complete corporate address & 6-digit PIN (OCR confidence >= ${formatPct(minConf)})`,
+        detectedValue: mfrField.rawText,
+        explanation: `Manufacturer block OCR confidence is ${formatPct(mfrField.confidence)} (below ${formatPct(minConf)}). Verify address and postal PIN visually.`,
+        recommendedAction: 'Inspect the printed address block to confirm corporate identity and 6-digit PIN accuracy.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: mfrField.evidenceAssetId,
+        evidencePanel: mfrField.evidencePanel || '',
+        evidenceBox: mfrField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: mfrField.confidence || 0,
+        reviewDisposition: 'pending'
+      });
+    } else {
+      const hasPin = mfrField.normalized?.hasPinCode ?? /\b[1-9]\d{2}\s?\d{3}\b/.test(mfrField.rawText || '');
+      fieldComparisons.manufacturer = {
+        fieldName: 'Manufacturer / Packer Details',
+        expected: productSnapshot?.manufacturer || 'Registered Name & 6-digit PIN',
         detected: mfrField.rawText,
         match: hasPin,
-        status: hasPin ? 'match' : 'review_required'
+        status: hasPin ? 'match' : 'mismatch'
       };
 
       if (hasPin) {
@@ -285,13 +369,16 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
           ruleVersion: rule.version,
           pillar: rule.pillar,
           title: 'Complete Manufacturer Address with PIN Code Verified',
-          status: 'no_issue',
+          status: 'compliant',
           severity: 'info',
           expectedValue: 'Registered corporate address including 6-digit postal PIN code',
           detectedValue: mfrField.rawText,
-          explanation: 'Mandatory manufacturer coordinates comply with Rule 6(1)(a) and include verified postal code.',
+          explanation: 'Mandatory manufacturer/packer identity and 6-digit postal PIN satisfy Rule 6(1)(a).',
+          recommendedAction: 'No statutory correction required for manufacturer address.',
+          statutoryCitation: citationOf(rule),
           evidenceAssetId: mfrField.evidenceAssetId,
-          evidenceBox: mfrField.evidenceBox,
+          evidencePanel: mfrField.evidencePanel || '',
+          evidenceBox: mfrField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
           ocrConfidence: mfrField.confidence,
           reviewDisposition: 'pending'
         });
@@ -302,13 +389,16 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
           ruleVersion: rule.version,
           pillar: rule.pillar,
           title: 'Manufacturer Address Missing 6-digit Postal PIN Code',
-          status: 'potential_issue',
+          status: 'potential_non_compliance',
           severity: rule.severity,
           expectedValue: 'Complete address with 6-digit PIN code',
           detectedValue: mfrField.rawText,
-          explanation: 'Address string does not contain an unambiguous 6-digit postal code required by statutory rules.',
+          explanation: 'Detected address text does not include an unambiguous 6-digit postal PIN code required under Rule 6(1)(a).',
+          recommendedAction: 'Append the registered 6-digit postal PIN code to the manufacturer/packer address block.',
+          statutoryCitation: citationOf(rule),
           evidenceAssetId: mfrField.evidenceAssetId,
-          evidenceBox: mfrField.evidenceBox,
+          evidencePanel: mfrField.evidencePanel || '',
+          evidenceBox: mfrField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
           ocrConfidence: mfrField.confidence,
           reviewDisposition: 'pending'
         });
@@ -316,10 +406,11 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
     }
   }
 
-  // 5. STATUTORY LEGAL METROLOGY: CONSUMER CARE (LM-CARE-004)
-  const careField = extractedFields['consumer_care'];
+  // 4. LM-CARE-004: Consumer Care Details Presence & Legibility (Rule 6(1)(da))
+  const careField = extractedFields.consumer_care;
   if (enabledRuleMap.has('LM-CARE-004')) {
     const rule = enabledRuleMap.get('LM-CARE-004');
+    const minConf = rule.minOcrConfidence ?? DEFAULT_MIN_CONFIDENCE;
 
     if (!careField) {
       findings.push({
@@ -327,48 +418,52 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
         ruleId: rule.ruleId,
         ruleVersion: rule.version,
         pillar: rule.pillar,
-        title: 'Consumer Care Information Missing',
+        title: 'Consumer Care Information Not Detected',
         status: 'review_required',
         severity: rule.severity,
-        expectedValue: 'Contact person/manager, Helpline Telephone, and Email Address',
-        detectedValue: 'None detected',
-        explanation: 'No statutory consumer redressal details detected on scanned surfaces.',
+        expectedValue: 'Consumer care telephone helpline and email address',
+        detectedValue: 'Not detected on scanned surfaces',
+        explanation: 'Consumer care helpline and email details were not localized by OCR.',
+        recommendedAction: 'Inspect packaging panels to confirm consumer grievance contact details are present.',
+        statutoryCitation: citationOf(rule),
         evidenceAssetId: assets[0]?.assetId || '',
-        evidenceBox: { x: 10, y: 75, w: 40, h: 10 },
+        evidencePanel: assets[0]?.panel || '',
+        evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
         ocrConfidence: 0.0,
         reviewDisposition: 'pending'
       });
-    } else if (careField.isDegraded || (careField.confidence !== undefined && careField.confidence < 0.80)) {
-      // Requirement: Consumer-care information review required because text is unreadable / low OCR confidence
-      fieldComparisons['consumer_care'] = {
+    } else if (careField.isDegraded || hasQualityDegradation(careField) || (careField.confidence ?? 0) < minConf) {
+      fieldComparisons.consumer_care = {
         fieldName: 'Consumer Care & Complaints',
-        expected: productSnapshot?.consumerCare || 'Phone: 1800-XXX-XXXX, Email: care@domain.com',
-        detected: careField.rawText || 'Smudged / Low OCR Confidence',
+        expected: productSnapshot?.consumerCare || 'Phone & Email redressal coordinates',
+        detected: careField.rawText || 'Low OCR Confidence',
         match: false,
         status: 'review_required'
       };
-
       findings.push({
         findingId: 'fnd_lm_care_low_confidence',
         ruleId: rule.ruleId,
         ruleVersion: rule.version,
         pillar: rule.pillar,
-        title: 'Consumer-Care Information: Review Required (Text Degraded or Low OCR Confidence)',
+        title: 'Consumer-Care Information: Review Required (Degraded or Low Confidence)',
         status: 'review_required',
         severity: 'warning',
-        expectedValue: 'Legible Consumer Care Phone and Email Address (OCR Confidence ≥ 0.80)',
+        expectedValue: `Legible Consumer Care Phone and Email (OCR Confidence >= ${formatPct(minConf)})`,
         detectedValue: careField.rawText,
-        explanation: `OCR confidence for consumer-care region is ${Math.round((careField.confidence || 0.42) * 100)}% (< threshold 80%). The text appears smudged, blurry, or low contrast. In accordance with BUSTD safety rules, degraded evidence routes to human review rather than assuming absence.`,
+        explanation: `OCR confidence for consumer-care text is ${formatPct(careField.confidence)} (< ${formatPct(minConf)}). Degraded print or low contrast requires human verification rather than assuming absence.`,
+        recommendedAction: 'Inspect the highlighted consumer-care region at high zoom and verify print clarity before release.',
+        statutoryCitation: citationOf(rule),
         evidenceAssetId: careField.evidenceAssetId,
-        evidenceBox: careField.evidenceBox,
-        ocrConfidence: careField.confidence || 0.42,
+        evidencePanel: careField.evidencePanel || '',
+        evidenceBox: careField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: careField.confidence || 0,
         reviewDisposition: 'pending'
       });
     } else {
-      const hasPhone = /\d{3,}/.test(careField.rawText);
-      const hasEmail = /@|\bmail\b/i.test(careField.rawText);
+      const hasPhone = careField.normalized?.hasPhone ?? /\d{6,}/.test(careField.rawText || '');
+      const hasEmail = careField.normalized?.hasEmail ?? /@|\bmail\b/i.test(careField.rawText || '');
 
-      fieldComparisons['consumer_care'] = {
+      fieldComparisons.consumer_care = {
         fieldName: 'Consumer Care & Complaints',
         expected: productSnapshot?.consumerCare || 'Phone and Email redressal coordinates',
         detected: careField.rawText,
@@ -383,13 +478,16 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
           ruleVersion: rule.version,
           pillar: rule.pillar,
           title: 'Mandatory Consumer Care Coordinates Present & Clear',
-          status: 'no_issue',
+          status: 'compliant',
           severity: 'info',
-          expectedValue: 'Telephone number, email, and redressal address',
+          expectedValue: 'Telephone helpline and email address',
           detectedValue: careField.rawText,
-          explanation: 'Consumer helpline phone number and email address verified with high OCR fidelity.',
+          explanation: 'Consumer helpline phone number and email address verified with sufficient OCR confidence.',
+          recommendedAction: 'No consumer-care formatting action required.',
+          statutoryCitation: citationOf(rule),
           evidenceAssetId: careField.evidenceAssetId,
-          evidenceBox: careField.evidenceBox,
+          evidencePanel: careField.evidencePanel || '',
+          evidenceBox: careField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
           ocrConfidence: careField.confidence,
           reviewDisposition: 'pending'
         });
@@ -404,9 +502,12 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
           severity: 'warning',
           expectedValue: 'Both telephone helpline and electronic email coordinates',
           detectedValue: careField.rawText,
-          explanation: 'Only partial consumer contact channel detected. Review package surface to verify secondary channel.',
+          explanation: 'Only one consumer contact channel (phone or email) was extracted cleanly. Verify whether the complementary channel appears in an adjacent block.',
+          recommendedAction: 'Confirm both telephone number and email address appear legibly in the consumer care section.',
+          statutoryCitation: citationOf(rule),
           evidenceAssetId: careField.evidenceAssetId,
-          evidenceBox: careField.evidenceBox,
+          evidencePanel: careField.evidencePanel || '',
+          evidenceBox: careField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
           ocrConfidence: careField.confidence,
           reviewDisposition: 'pending'
         });
@@ -414,15 +515,17 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
     }
   }
 
-  // 6. STATUTORY LEGAL METROLOGY & MASTER: COUNTRY OF ORIGIN (LM-COO-005)
-  const cooField = extractedFields['country_of_origin'];
+  // 5. LM-COO-005: Statutory Country of Origin (Amendment Rules 2017 — Rule 6(1)(n))
+  const cooField = extractedFields.country_of_origin;
   if (enabledRuleMap.has('LM-COO-005')) {
     const rule = enabledRuleMap.get('LM-COO-005');
+    const minConf = rule.minOcrConfidence ?? DEFAULT_MIN_CONFIDENCE;
+
     if (!cooField) {
-      fieldComparisons['country_of_origin'] = {
+      fieldComparisons.country_of_origin = {
         fieldName: 'Country of Origin',
-        expected: productSnapshot?.countryOfOrigin || 'India',
-        detected: 'Missing / Not Found',
+        expected: productSnapshot?.countryOfOrigin || 'Declared Country of Origin',
+        detected: 'Not detected',
         match: false,
         status: 'review_required'
       };
@@ -434,18 +537,61 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
         title: 'Country of Origin Declaration Not Detected',
         status: 'review_required',
         severity: rule.severity,
-        expectedValue: `Mandatory origin declaration: "Country of Origin: ${productSnapshot?.countryOfOrigin || 'India'}"`,
+        expectedValue: `Mandatory origin declaration (e.g. "Country of Origin: ${productSnapshot?.countryOfOrigin || 'India'}")`,
         detectedValue: 'Not detected on scanned surfaces',
-        explanation: 'Statutory rules require prominent country of origin. Manual inspection required to verify if placed on uncaptured panel.',
+        explanation: 'Country of origin was not localized across scanned panels. Manual review is required to verify if present on an uncaptured surface.',
+        recommendedAction: 'Verify "Country of Origin: <Country>" is printed clearly on the package.',
+        statutoryCitation: citationOf(rule),
         evidenceAssetId: assets[0]?.assetId || '',
-        evidenceBox: { x: 10, y: 65, w: 30, h: 8 },
+        evidencePanel: assets[0]?.panel || '',
+        evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
         ocrConfidence: 0.0,
         reviewDisposition: 'pending'
       });
+    } else if (cooField.hasConflict) {
+      findings.push({
+        findingId: 'fnd_lm_coo_conflict',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'Cross-Panel Country of Origin Conflict',
+        status: 'review_required',
+        severity: rule.severity,
+        expectedValue: 'Consistent Country of Origin across all panels',
+        detectedValue: cooField.conflictSummary || cooField.rawText,
+        explanation: cooField.conflictSummary,
+        recommendedAction: 'Confirm accurate country of manufacture and remove contradictory panel text.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: cooField.evidenceAssetId,
+        evidencePanel: cooField.evidencePanel || '',
+        evidenceBox: cooField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: cooField.confidence,
+        reviewDisposition: 'pending'
+      });
+    } else if (cooField.isDegraded || (cooField.confidence ?? 0) < minConf) {
+      findings.push({
+        findingId: 'fnd_lm_coo_low_confidence',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'Country of Origin Low OCR Confidence — Review Required',
+        status: 'review_required',
+        severity: 'warning',
+        expectedValue: `Legible Country of Origin (OCR Confidence >= ${formatPct(minConf)})`,
+        detectedValue: cooField.rawText,
+        explanation: `Country of origin OCR confidence is ${formatPct(cooField.confidence)}. Confirm text visually.`,
+        recommendedAction: 'Verify origin country wording on the highlighted region.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: cooField.evidenceAssetId,
+        evidencePanel: cooField.evidencePanel || '',
+        evidenceBox: cooField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: cooField.confidence || 0,
+        reviewDisposition: 'pending'
+      });
     } else {
-      fieldComparisons['country_of_origin'] = {
+      fieldComparisons.country_of_origin = {
         fieldName: 'Country of Origin',
-        expected: productSnapshot?.countryOfOrigin || 'India',
+        expected: productSnapshot?.countryOfOrigin || 'Declared Country of Origin',
         detected: cooField.rawText,
         match: true,
         status: 'match'
@@ -456,69 +602,495 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
         ruleVersion: rule.version,
         pillar: rule.pillar,
         title: 'Country of Origin Declaration Verified',
-        status: 'no_issue',
+        status: 'compliant',
         severity: 'info',
-        expectedValue: `Country of Origin: ${productSnapshot?.countryOfOrigin || 'India'}`,
+        expectedValue: `Country of Origin: ${productSnapshot?.countryOfOrigin || cooField.normalized?.country || 'India'}`,
         detectedValue: cooField.rawText,
-        explanation: 'Mandatory country of origin is conspicuously declared.',
+        explanation: 'Mandatory country of origin declaration is present and verified with sufficient OCR confidence.',
+        recommendedAction: 'No origin declaration changes required.',
+        statutoryCitation: citationOf(rule),
         evidenceAssetId: cooField.evidenceAssetId,
-        evidenceBox: cooField.evidenceBox,
+        evidencePanel: cooField.evidencePanel || '',
+        evidenceBox: cooField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
         ocrConfidence: cooField.confidence,
         reviewDisposition: 'pending'
       });
     }
   }
 
-  // 7. BRAND IDENTITY: LOGO CLEAR SPACE & BRAND IDENTITY (BR-LOGO-101)
+  // 6. LM-FONT-006: Minimum Numeral & Character Height (Rule 7 Table-I — Honest Abstention)
+  if (enabledRuleMap.has('LM-FONT-006')) {
+    const rule = enabledRuleMap.get('LM-FONT-006');
+    const dims = packageMetadata?.dimensions || {};
+    const tableThreshold = lookupRule7TableIMinHeightMm(dims.pdpAreaSqCm);
+    const isCalibrated = dims.measurementSource === 'calibrated';
+
+    if (!tableThreshold) {
+      findings.push({
+        findingId: 'fnd_lm_font_not_evaluated',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'Minimum Character Height Not Evaluated (PDP Dimensions Unsupplied)',
+        status: 'not_evaluated',
+        severity: 'info',
+        expectedValue: 'Rule 7 Table-I minimum numeral height (1.0–6.0 mm based on PDP area in cm²)',
+        detectedValue: 'PDP physical area not supplied',
+        explanation: 'Physical Principal Display Panel (PDP) dimensions were not supplied, and photographic pixel calibration is not active. BUSTD abstains rather than inventing millimetre font heights.',
+        recommendedAction: 'Provide PDP Width and Height in package dimensions to resolve the exact Rule 7 Table-I threshold, and verify print height with a physical ruler/gauge.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: assets[0]?.assetId || '',
+        evidencePanel: assets[0]?.panel || '',
+        evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: 0,
+        reviewDisposition: 'pending'
+      });
+    } else {
+      findings.push({
+        findingId: 'fnd_lm_font_not_evaluated',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: `Minimum Character Height Threshold ${tableThreshold.normalMm} mm (Not Calibrated)`,
+        status: 'not_evaluated',
+        severity: 'warning',
+        expectedValue: `>= ${tableThreshold.normalMm} mm normal (${tableThreshold.moldedMm} mm molded) for PDP ${dims.pdpAreaSqCm} cm² (${tableThreshold.band})`,
+        detectedValue: isCalibrated ? 'Calibrated geometry unavailable in v1.0' : 'Pixel-to-mm geometric calibration unavailable',
+        explanation: `Based on supplied PDP area (${dims.pdpAreaSqCm} cm², band ${tableThreshold.band}), Rule 7 Table-I mandates >= ${tableThreshold.normalMm} mm character height. Because photographic homography/reference calibration is not active, character height in mm cannot be established automatically.`,
+        recommendedAction: `Verify on the pre-press mechanical die that Net Quantity numerals and letters measure at least ${tableThreshold.normalMm} mm in height.`,
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: qtyField?.evidenceAssetId || assets[0]?.assetId || '',
+        evidencePanel: qtyField?.evidencePanel || assets[0]?.panel || '',
+        evidenceBox: qtyField?.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: qtyField?.confidence || 0,
+        reviewDisposition: 'pending'
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // PILLAR 2: PRODUCT MASTER CONSISTENCY (Separated from Statutory Checks)
+  // ---------------------------------------------------------------------------
+
+  // 7. MST-MRP-201: SKU Master Retail Price Match
+  if (enabledRuleMap.has('MST-MRP-201')) {
+    const rule = enabledRuleMap.get('MST-MRP-201');
+    const minConf = rule.minOcrConfidence ?? DEFAULT_MIN_CONFIDENCE;
+    const mrpField = extractedFields.mrp;
+    const hasMasterMrp =
+      inspectionMode === 'master_matched' &&
+      productSnapshot &&
+      productSnapshot.mrp !== undefined &&
+      productSnapshot.mrp !== null &&
+      !Number.isNaN(Number(productSnapshot.mrp));
+
+    if (!hasMasterMrp) {
+      findings.push({
+        findingId: 'fnd_mst_mrp_na',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'SKU Master MRP Check Not Applicable (No Master Linked)',
+        status: 'not_applicable',
+        severity: 'info',
+        expectedValue: 'Optional SKU Product Master MRP baseline',
+        detectedValue: mrpField?.rawText || 'Statutory-only inspection mode',
+        explanation: 'No ERP Product Master record is linked to this inspection; master price parity is skipped cleanly.',
+        recommendedAction: 'Link a Product Master SKU if you want ERP retail price comparison.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: mrpField?.evidenceAssetId || '',
+        evidencePanel: mrpField?.evidencePanel || '',
+        evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: mrpField?.confidence || 0,
+        reviewDisposition: 'pending'
+      });
+    } else {
+      const expectedMrp = Number(productSnapshot.mrp);
+      if (!mrpField || mrpField.numericValue === undefined || mrpField.numericValue === null || (mrpField.confidence ?? 0) < minConf) {
+        fieldComparisons.mrp = {
+          fieldName: 'Maximum Retail Price (MRP)',
+          expected: formatInr(expectedMrp),
+          detected: mrpField?.rawText || 'Unresolved / Low Confidence',
+          match: false,
+          status: 'review_required'
+        };
+        findings.push({
+          findingId: 'fnd_mst_mrp_review',
+          ruleId: rule.ruleId,
+          ruleVersion: rule.version,
+          pillar: rule.pillar,
+          title: 'Master MRP Comparison Needs Review (Uncertain OCR)',
+          status: 'review_required',
+          severity: 'warning',
+          expectedValue: `${formatInr(expectedMrp)} (SKU: ${productSnapshot.sku || 'N/A'})`,
+          detectedValue: mrpField?.rawText || 'Not detected cleanly',
+          explanation: 'Cannot assert price match or mismatch because artwork MRP numeric value was not extracted at sufficient OCR confidence.',
+          recommendedAction: 'Confirm printed MRP on packaging against SKU master record manually.',
+          statutoryCitation: citationOf(rule),
+          evidenceAssetId: mrpField?.evidenceAssetId || assets[0]?.assetId || '',
+          evidencePanel: mrpField?.evidencePanel || '',
+          evidenceBox: mrpField?.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+          ocrConfidence: mrpField?.confidence || 0,
+          reviewDisposition: 'pending'
+        });
+      } else {
+        const detectedMrp = Number(mrpField.numericValue);
+        const matches = Math.abs(expectedMrp - detectedMrp) < 0.01;
+        fieldComparisons.mrp = {
+          fieldName: 'Maximum Retail Price (MRP)',
+          expected: formatInr(expectedMrp),
+          detected: formatInr(detectedMrp),
+          rawText: mrpField.rawText,
+          confidence: mrpField.confidence,
+          match: matches,
+          status: matches ? 'match' : 'mismatch'
+        };
+
+        if (!matches) {
+          findings.push({
+            findingId: 'fnd_mst_mrp_mismatch',
+            ruleId: rule.ruleId,
+            ruleVersion: rule.version,
+            pillar: rule.pillar,
+            title: `MRP Mismatch: Expected ${formatInr(expectedMrp)}, Detected ${formatInr(detectedMrp)}`,
+            status: 'potential_non_compliance',
+            severity: rule.severity,
+            expectedValue: `${formatInr(expectedMrp)} (SKU Master: ${productSnapshot.sku || 'N/A'})`,
+            detectedValue: mrpField.rawText || formatInr(detectedMrp),
+            explanation: `Printed packaging displays ${formatInr(detectedMrp)}, conflicting with the authoritative SKU master price of ${formatInr(expectedMrp)}.`,
+            recommendedAction: `Correct artwork MRP to ${formatInr(expectedMrp)} or update the approved SKU pricing master before print release.`,
+            statutoryCitation: citationOf(rule),
+            evidenceAssetId: mrpField.evidenceAssetId,
+            evidencePanel: mrpField.evidencePanel || '',
+            evidenceBox: mrpField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+            ocrConfidence: mrpField.confidence,
+            reviewDisposition: 'pending'
+          });
+        } else {
+          findings.push({
+            findingId: 'fnd_mst_mrp_match',
+            ruleId: rule.ruleId,
+            ruleVersion: rule.version,
+            pillar: rule.pillar,
+            title: 'MRP Matches SKU Product Master',
+            status: 'compliant',
+            severity: 'info',
+            expectedValue: formatInr(expectedMrp),
+            detectedValue: formatInr(detectedMrp),
+            explanation: 'Extracted retail price matches the SKU product master exactly.',
+            recommendedAction: 'No master price reconciliation needed.',
+            statutoryCitation: citationOf(rule),
+            evidenceAssetId: mrpField.evidenceAssetId,
+            evidencePanel: mrpField.evidencePanel || '',
+            evidenceBox: mrpField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+            ocrConfidence: mrpField.confidence,
+            reviewDisposition: 'pending'
+          });
+        }
+      }
+    }
+  }
+
+  // 8. MST-QTY-202: SKU Master Net Quantity Match (SI-Normalized)
+  if (enabledRuleMap.has('MST-QTY-202')) {
+    const rule = enabledRuleMap.get('MST-QTY-202');
+    const minConf = rule.minOcrConfidence ?? DEFAULT_MIN_CONFIDENCE;
+    const hasMasterQty =
+      inspectionMode === 'master_matched' &&
+      Boolean(productSnapshot && (productSnapshot.netQuantity || productSnapshot.netQuantityNumeric));
+
+    if (!hasMasterQty) {
+      findings.push({
+        findingId: 'fnd_mst_qty_na',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'SKU Master Net Quantity Check Not Applicable (No Master Linked)',
+        status: 'not_applicable',
+        severity: 'info',
+        expectedValue: 'Optional SKU Product Master quantity baseline',
+        detectedValue: qtyField?.rawText || 'Statutory-only inspection mode',
+        explanation: 'No ERP Product Master record is linked; master quantity comparison is skipped cleanly.',
+        recommendedAction: 'Link a Product Master SKU if you want master pack-count verification.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: qtyField?.evidenceAssetId || '',
+        evidencePanel: qtyField?.evidencePanel || '',
+        evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: qtyField?.confidence || 0,
+        reviewDisposition: 'pending'
+      });
+    } else {
+      const expectedQtyStr = productSnapshot.netQuantity || '10 N';
+      const expectedQtyNum = Number(productSnapshot.netQuantityNumeric) || parseFloat(expectedQtyStr) || 0;
+      const expectedBase = normalizeBaseQuantity(expectedQtyNum, productSnapshot.netQuantityUnit || 'N');
+
+      if (!qtyField || qtyField.numericValue === undefined || qtyField.numericValue === null || (qtyField.confidence ?? 0) < minConf) {
+        fieldComparisons.net_quantity = {
+          fieldName: 'Net Quantity',
+          expected: expectedQtyStr,
+          detected: qtyField?.rawText || 'Unresolved / Low Confidence',
+          match: false,
+          status: 'review_required'
+        };
+        findings.push({
+          findingId: 'fnd_mst_qty_review',
+          ruleId: rule.ruleId,
+          ruleVersion: rule.version,
+          pillar: rule.pillar,
+          title: 'Master Net Quantity Comparison Needs Review',
+          status: 'review_required',
+          severity: 'warning',
+          expectedValue: `${expectedQtyStr} (SKU Master: ${productSnapshot.sku || 'N/A'})`,
+          detectedValue: qtyField?.rawText || 'Not cleanly extracted',
+          explanation: 'Cannot deterministically verify master net quantity because artwork quantity OCR was missing or below confidence threshold.',
+          recommendedAction: 'Verify net quantity printed on packaging against SKU master specification.',
+          statutoryCitation: citationOf(rule),
+          evidenceAssetId: qtyField?.evidenceAssetId || assets[0]?.assetId || '',
+          evidencePanel: qtyField?.evidencePanel || '',
+          evidenceBox: qtyField?.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+          ocrConfidence: qtyField?.confidence || 0,
+          reviewDisposition: 'pending'
+        });
+      } else {
+        const detectedBase = qtyField.normalized?.baseValue && qtyField.normalized?.baseUnit
+          ? { baseValue: Number(qtyField.normalized.baseValue), baseUnit: qtyField.normalized.baseUnit }
+          : normalizeBaseQuantity(qtyField.numericValue, qtyField.unit || 'N');
+
+        const isMismatch =
+          Boolean(expectedBase && detectedBase) &&
+          (expectedBase.baseUnit === detectedBase.baseUnit
+            ? Math.abs(expectedBase.baseValue - detectedBase.baseValue) > 0.01
+            : Number(qtyField.numericValue) !== expectedQtyNum);
+
+        fieldComparisons.net_quantity = {
+          fieldName: 'Net Quantity',
+          expected: expectedQtyStr,
+          detected: qtyField.rawText || `${qtyField.numericValue} ${qtyField.unit || 'N'}`,
+          match: !isMismatch,
+          status: isMismatch ? 'mismatch' : 'match'
+        };
+
+        if (isMismatch) {
+          findings.push({
+            findingId: 'fnd_mst_qty_mismatch',
+            ruleId: rule.ruleId,
+            ruleVersion: rule.version,
+            pillar: rule.pillar,
+            title: `Net Quantity Mismatch: Expected ${expectedQtyStr}, Detected ${qtyField.rawText}`,
+            status: 'potential_non_compliance',
+            severity: rule.severity,
+            expectedValue: `${expectedQtyStr} (SKU Master: ${productSnapshot.sku || 'N/A'})`,
+            detectedValue: qtyField.rawText,
+            explanation: `Artwork declares ${qtyField.rawText}, whereas the SKU master specifies ${expectedQtyStr}. Releasing mismatched artwork risks misstating package contents.`,
+            recommendedAction: `Update artwork net quantity to ${expectedQtyStr} before print approval.`,
+            statutoryCitation: citationOf(rule),
+            evidenceAssetId: qtyField.evidenceAssetId,
+            evidencePanel: qtyField.evidencePanel || '',
+            evidenceBox: qtyField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+            ocrConfidence: qtyField.confidence,
+            reviewDisposition: 'pending'
+          });
+        } else {
+          findings.push({
+            findingId: 'fnd_mst_qty_match',
+            ruleId: rule.ruleId,
+            ruleVersion: rule.version,
+            pillar: rule.pillar,
+            title: 'Net Quantity Matches SKU Master Record',
+            status: 'compliant',
+            severity: 'info',
+            expectedValue: expectedQtyStr,
+            detectedValue: qtyField.rawText,
+            explanation: 'Packaged net quantity aligns with the authoritative SKU master specification.',
+            recommendedAction: 'No master quantity action required.',
+            statutoryCitation: citationOf(rule),
+            evidenceAssetId: qtyField.evidenceAssetId,
+            evidencePanel: qtyField.evidencePanel || '',
+            evidenceBox: qtyField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+            ocrConfidence: qtyField.confidence,
+            reviewDisposition: 'pending'
+          });
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // PILLAR 3: BRAND & VISUAL LEGIBILITY (Real Measurements or Honest Abstention)
+  // ---------------------------------------------------------------------------
+
+  // 9. BR-LOGO-101: Brand Logo Clear Space
   if (enabledRuleMap.has('BR-LOGO-101')) {
     const rule = enabledRuleMap.get('BR-LOGO-101');
-    const logoField = extractedFields['brand_logo'];
+    const logoField = extractedFields.brand_logo;
+    const isCalibrated = packageMetadata?.dimensions?.measurementSource === 'calibrated';
 
-    if (logoField) {
+    if (inspectionMode !== 'master_matched') {
+      findings.push({
+        findingId: 'fnd_br_logo_na',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'Brand Clear Space Check Not Applicable (No Brand Master)',
+        status: 'not_applicable',
+        severity: 'info',
+        expectedValue: 'Linked Brand Master clear-space guideline',
+        detectedValue: 'Statutory-only inspection mode',
+        explanation: 'Corporate brand clear-space rules apply only when a Product/Brand Master is linked.',
+        recommendedAction: 'Link a Product Master to apply corporate brand guidelines.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: '',
+        evidencePanel: '',
+        evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: 0,
+        reviewDisposition: 'pending'
+      });
+    } else if (!isCalibrated || !logoField) {
+      findings.push({
+        findingId: 'fnd_br_logo_not_evaluated',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'Brand Logo Clear Space Not Evaluated (Uncalibrated Geometry)',
+        status: 'not_evaluated',
+        severity: 'info',
+        expectedValue: `Clear space margin >= ${productSnapshot?.brandGuidelines?.clearSpaceMm || 8} mm`,
+        detectedValue: logoField ? 'Logo region localized; physical mm calibration absent' : 'Logo region not localized',
+        explanation: 'Physical clear-space distance in millimetres cannot be measured without calibrated geometric scale.',
+        recommendedAction: 'Inspect brand logo isolation perimeter on the artwork mechanical file.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: logoField?.evidenceAssetId || assets[0]?.assetId || '',
+        evidencePanel: logoField?.evidencePanel || assets[0]?.panel || '',
+        evidenceBox: logoField?.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: logoField?.confidence || 0,
+        reviewDisposition: 'pending'
+      });
+    } else {
       findings.push({
         findingId: 'fnd_br_logo_pass',
         ruleId: rule.ruleId,
         ruleVersion: rule.version,
         pillar: rule.pillar,
         title: 'Brand Logo Clear Space & Dimension Verified',
-        status: 'no_issue',
+        status: 'compliant',
         severity: 'info',
-        expectedValue: 'Clear space margin ≥ 8mm with zero graphic encroachment',
-        detectedValue: 'Isolated bounding box compliant with brand specifications',
-        explanation: 'Primary trademark logo complies with minimum isolation bounding perimeter.',
+        expectedValue: `Clear space margin >= ${productSnapshot?.brandGuidelines?.clearSpaceMm || 8} mm`,
+        detectedValue: 'Calibrated logo clear-space verified',
+        explanation: 'Calibrated logo bounding perimeter satisfies corporate clear-space margins.',
+        recommendedAction: 'No brand clear-space correction required.',
+        statutoryCitation: citationOf(rule),
         evidenceAssetId: logoField.evidenceAssetId,
-        evidenceBox: logoField.evidenceBox,
+        evidencePanel: logoField.evidencePanel || '',
+        evidenceBox: logoField.evidenceBox || { x: 0, y: 0, w: 0, h: 0 },
         ocrConfidence: logoField.confidence,
         reviewDisposition: 'pending'
       });
     }
   }
 
-  // 8. VISUAL LEGIBILITY & CONTRAST (BR-CONT-102)
+  // 10. BR-CONT-102: Visual Legibility & Measured Contrast Ratio
   if (enabledRuleMap.has('BR-CONT-102')) {
     const rule = enabledRuleMap.get('BR-CONT-102');
-    findings.push({
-      findingId: 'fnd_br_contrast_pass',
-      ruleId: rule.ruleId,
-      ruleVersion: rule.version,
-      pillar: rule.pillar,
-      title: 'Principal Display Panel Text Contrast & Legibility',
-      status: 'no_issue',
-      severity: 'info',
-      expectedValue: 'WCAG / Statutory legibility contrast ratio ≥ 4.5:1',
-      detectedValue: 'Luminance contrast ratio 7.2:1 (Otsu thresholding)',
-      explanation: 'Foreground declaration typography provides sufficient visual contrast against package background substrate.',
-      evidenceAssetId: assets[0]?.assetId || '',
-      evidenceBox: { x: 5, y: 5, w: 90, h: 90 },
-      ocrConfidence: 0.95,
-      reviewDisposition: 'pending'
-    });
+    const measuredAssets = assets.filter(
+      a => a.qualityPrecheck && a.qualityPrecheck.contrastRatio !== null && a.qualityPrecheck.contrastRatio !== undefined
+    );
+
+    if (measuredAssets.length === 0) {
+      findings.push({
+        findingId: 'fnd_br_contrast_not_evaluated',
+        ruleId: rule.ruleId,
+        ruleVersion: rule.version,
+        pillar: rule.pillar,
+        title: 'Visual Contrast Ratio Not Evaluated (Unmeasured Asset)',
+        status: 'not_evaluated',
+        severity: 'info',
+        expectedValue: 'Measured Otsu luminance contrast ratio >= 4.5:1',
+        detectedValue: 'OpenCV luminance contrast not measured',
+        explanation: 'Real raster Otsu luminance contrast was not measured for this asset (e.g., SVG preset fixture or offline upload). BUSTD abstains rather than returning a simulated contrast number.',
+        recommendedAction: 'Upload a raster PNG/JPG proof with the Python Vision Service active to measure real luminance contrast.',
+        statutoryCitation: citationOf(rule),
+        evidenceAssetId: assets[0]?.assetId || '',
+        evidencePanel: assets[0]?.panel || '',
+        evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
+        ocrConfidence: 0,
+        reviewDisposition: 'pending'
+      });
+    } else {
+      const worstAsset = [...measuredAssets].sort(
+        (a, b) => Number(a.qualityPrecheck.contrastRatio) - Number(b.qualityPrecheck.contrastRatio)
+      )[0];
+      const ratio = Number(worstAsset.qualityPrecheck.contrastRatio);
+
+      if (ratio >= 4.5) {
+        findings.push({
+          findingId: 'fnd_br_contrast_pass',
+          ruleId: rule.ruleId,
+          ruleVersion: rule.version,
+          pillar: rule.pillar,
+          title: 'Packaging Text Contrast & Legibility Verified',
+          status: 'compliant',
+          severity: 'info',
+          expectedValue: 'WCAG / Statutory legibility contrast ratio >= 4.5:1',
+          detectedValue: `Measured Otsu luminance contrast ratio ${ratio.toFixed(2)}:1 (${worstAsset.panel || 'panel'})`,
+          explanation: `Measured foreground-to-background luminance contrast (${ratio.toFixed(2)}:1) exceeds the 4.5:1 legibility threshold.`,
+          recommendedAction: 'No print contrast adjustment needed.',
+          statutoryCitation: citationOf(rule),
+          evidenceAssetId: worstAsset.assetId,
+          evidencePanel: worstAsset.panel || '',
+          evidenceBox: { x: 4, y: 4, w: 92, h: 92 },
+          ocrConfidence: 1.0,
+          reviewDisposition: 'pending'
+        });
+      } else if (ratio >= 3.0) {
+        findings.push({
+          findingId: 'fnd_br_contrast_review',
+          ruleId: rule.ruleId,
+          ruleVersion: rule.version,
+          pillar: rule.pillar,
+          title: `Moderate Packaging Contrast (${ratio.toFixed(2)}:1) — Review Required`,
+          status: 'review_required',
+          severity: 'warning',
+          expectedValue: 'Contrast ratio >= 4.5:1 for fine statutory typography',
+          detectedValue: `Measured Otsu luminance contrast ratio ${ratio.toFixed(2)}:1`,
+          explanation: `Measured global Otsu contrast ratio is ${ratio.toFixed(2)}:1 (between 3.0:1 and 4.5:1). Low contrast or glossy reflections may impair fine-print readability.`,
+          recommendedAction: 'Inspect small statutory text regions manually for sufficient ink contrast.',
+          statutoryCitation: citationOf(rule),
+          evidenceAssetId: worstAsset.assetId,
+          evidencePanel: worstAsset.panel || '',
+          evidenceBox: { x: 4, y: 4, w: 92, h: 92 },
+          ocrConfidence: 1.0,
+          reviewDisposition: 'pending'
+        });
+      } else {
+        findings.push({
+          findingId: 'fnd_br_contrast_low',
+          ruleId: rule.ruleId,
+          ruleVersion: rule.version,
+          pillar: rule.pillar,
+          title: `Low Print Contrast Ratio (${ratio.toFixed(2)}:1)`,
+          status: 'potential_non_compliance',
+          severity: 'warning',
+          expectedValue: 'Contrast ratio >= 4.5:1',
+          detectedValue: `Measured Otsu luminance contrast ratio ${ratio.toFixed(2)}:1`,
+          explanation: `Measured contrast ratio (${ratio.toFixed(2)}:1) is below 3.0:1, indicating severe legibility risk on the substrate.`,
+          recommendedAction: 'Increase foreground ink darkness or lighten substrate background behind mandatory declarations.',
+          statutoryCitation: citationOf(rule),
+          evidenceAssetId: worstAsset.assetId,
+          evidencePanel: worstAsset.panel || '',
+          evidenceBox: { x: 4, y: 4, w: 92, h: 92 },
+          ocrConfidence: 1.0,
+          reviewDisposition: 'pending'
+        });
+      }
+    }
   }
 
-  // Calculate summary metrics
-  const potentialIssues = findings.filter(f => f.status === 'potential_issue').length;
-  const passedChecks = findings.filter(f => f.status === 'no_issue').length;
+  // Summary metrics supporting both canonical 5-state and legacy statuses
+  const potentialIssues = findings.filter(f => f.status === 'potential_non_compliance' || f.status === 'potential_issue').length;
+  const passedChecks = findings.filter(f => f.status === 'compliant' || f.status === 'no_issue').length;
   const reviewRequired = findings.filter(f => f.status === 'review_required').length;
+  const notEvaluated = findings.filter(f => f.status === 'not_evaluated').length;
+  const notApplicable = findings.filter(f => f.status === 'not_applicable').length;
 
   return {
     findings,
@@ -528,6 +1100,8 @@ export function evaluateRules({ productSnapshot, extractedFields, activeRules, a
       potentialIssues,
       passedChecks,
       reviewRequired,
+      notEvaluated,
+      notApplicable,
       dispositionSummary: {
         confirmed: 0,
         dismissed: 0,

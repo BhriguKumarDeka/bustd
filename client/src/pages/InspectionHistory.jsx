@@ -183,10 +183,10 @@ export default function InspectionHistory() {
                       </span>
                       <span className="text-muted text-xs">•</span>
                       <span className="text-xs font-medium text-primary">
-                        {item.productSnapshot?.name}
+                        {item.productSnapshot?.name || item.packageMetadata?.productName || 'Standalone Statutory Inspection'}
                       </span>
                       <Badge variant="neutral" size="sm">
-                        {item.productSnapshot?.sku}
+                        {item.productSnapshot?.sku || 'STATUTORY-ONLY'}
                       </Badge>
                     </div>
 

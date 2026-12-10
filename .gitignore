@@ -3,3 +3,12 @@ node_modules/
 *.log
 .env
 dist/
+.venv/
+intelligence/.models/
+__pycache__/
+*.pyc
+.pytest_cache/
+server/uploads/*
+server/uploads/knowledge/
+!server/uploads/pen_pdp_front.svg
+!server/uploads/pen_info_back.svg

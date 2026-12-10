@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bustd.local/contracts/ocr_v1.schema.json",
+  "title": "BUSTD Normalized OCR Response Contract v1.0",
+  "type": "object",
+  "required": ["schema_version", "asset_id", "provider", "provider_version", "image_metrics", "blocks"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "asset_id": { "type": "string" },
+    "provider": { "type": "string", "enum": ["paddleocr", "google_cloud_vision", "deterministic_mock_ocr"] },
+    "provider_version": { "type": "string" },
+    "image_metrics": {
+      "type": "object",
+      "required": ["width_px", "height_px", "resolution_ok", "status"],
+      "properties": {
+        "width_px": { "type": ["integer", "null"] },
+        "height_px": { "type": ["integer", "null"] },
+        "sharpness_laplacian": { "type": ["number", "null"] },
+        "sharpness_score": { "type": ["number", "null"] },
+        "glare_ratio": { "type": ["number", "null"] },
+        "glare_score": { "type": ["number", "null"] },
+        "contrast_ratio_estimate": { "type": ["number", "null"] },
+        "orientation_corrected_deg": { "type": "integer", "default": 0 },
+        "resolution_ok": { "type": "boolean" },
+        "status": { "type": "string" }
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["block_id", "text", "confidence", "polygon", "box"],
+        "properties": {
+          "block_id": { "type": "string" },
+          "text": { "type": "string" },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+          "polygon": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "number" }
+            }
+          },
+          "box": {
+            "type": "object",
+            "required": ["x", "y", "w", "h"],
+            "properties": {
+              "x": { "type": "number", "minimum": 0, "maximum": 100 },
+              "y": { "type": "number", "minimum": 0, "maximum": 100 },
+              "w": { "type": "number", "minimum": 0, "maximum": 100 },
+              "h": { "type": "number", "minimum": 0, "maximum": 100 }
+            }
+          },
+          "field_candidate": { "type": ["string", "null"] },
+          "source_panel": { "type": "string" }
+        }
+      }
+    },
+    "duration_ms": { "type": "number" }
+  }
+}

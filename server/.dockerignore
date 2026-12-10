@@ -1,0 +1,6 @@
+node_modules/
+.env
+*.log
+uploads/*
+!uploads/pen_pdp_front.svg
+!uploads/pen_info_back.svg

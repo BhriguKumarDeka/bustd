@@ -7,7 +7,14 @@
     "start": "node server/index.js",
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
+    "dev:vision": "intelligence\\.venv\\Scripts\\python.exe -m uvicorn app:app --app-dir intelligence --host 127.0.0.1 --port 8000",
     "build:client": "npm --prefix client run build",
-    "test": "node server/test-e2e.js"
+    "test": "node server/test-e2e.js",
+    "test:vision": "intelligence\\.venv\\Scripts\\python.exe -m pytest intelligence/tests -v",
+    "eval:generate": "intelligence\\.venv\\Scripts\\python.exe samples/generate_corpus.py",
+    "eval:benchmark": "intelligence\\.venv\\Scripts\\python.exe intelligence/eval/run_benchmark.py",
+    "docker:up": "docker compose up --build",
+    "docker:up:localdb": "docker compose --profile local-db up --build",
+    "docker:down": "docker compose down"
   }
 }

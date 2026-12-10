@@ -73,6 +73,34 @@ export const api = {
     });
   },
 
+  // Supplementary Regulatory Knowledge PDFs
+  async getKnowledgeDocs() {
+    return request('/knowledge/documents');
+  },
+
+  async uploadKnowledgeDoc(file, title = '') {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (title) formData.append('title', title);
+    return request('/knowledge/documents', {
+      method: 'POST',
+      body: formData
+    });
+  },
+
+  async searchKnowledge(query, topK = 5) {
+    return request('/knowledge/search', {
+      method: 'POST',
+      body: JSON.stringify({ query, topK })
+    });
+  },
+
+  async deleteKnowledgeDoc(docId) {
+    return request(`/knowledge/documents/${docId}`, {
+      method: 'DELETE'
+    });
+  },
+
   // Inspections
   async getInspections(params = {}) {
     const query = new URLSearchParams(params).toString();
@@ -86,6 +114,13 @@ export const api = {
   async createInspection(data) {
     return request('/inspections', {
       method: 'POST',
+      body: JSON.stringify(data)
+    });
+  },
+
+  async updateInspection(inspectionId, data) {
+    return request(`/inspections/${inspectionId}`, {
+      method: 'PATCH',
       body: JSON.stringify(data)
     });
   },
@@ -115,9 +150,10 @@ export const api = {
     });
   },
 
-  async runAnalysis(inspectionId) {
+  async runAnalysis(inspectionId, mode = 'auto') {
     return request(`/inspections/${inspectionId}/analyze`, {
-      method: 'POST'
+      method: 'POST',
+      body: JSON.stringify({ mode })
     });
   },
 
