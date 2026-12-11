@@ -14,7 +14,8 @@ import {
   Sparkles,
   Plus,
   Play,
-  Box
+  Box,
+  BookOpenCheck
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useSystem } from '../context/SystemContext';
@@ -165,6 +166,14 @@ export default function Overview() {
               onClick={handleQuickAuditDemo}
             >
               {creatingQuickScan ? 'Analyzing Pen Artwork...' : 'Try 1-Click Pen Demo'}
+            </Button>
+
+            <Button
+              variant="secondary"
+              icon={BookOpenCheck}
+              onClick={() => navigate('/rules')}
+            >
+              Rule Studio &amp; Gazette PDFs
             </Button>
           </div>
         </div>

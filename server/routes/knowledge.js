@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { db } from '../services/dbService.js';
-import { ingestStatutoryPdf, retrieveRelevantProvisions } from '../services/knowledgeService.js';
+import { ingestStatutoryPdf, retrieveRelevantProvisions, proposeRulesFromDocument } from '../services/knowledgeService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -110,6 +110,21 @@ router.post('/documents', upload.single('file'), async (req, res) => {
     });
 
     res.status(201).json({ success: true, data: created });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/knowledge/documents/:docId/propose-rules
+router.post('/documents/:docId/propose-rules', async (req, res) => {
+  try {
+    const doc = await db.getKnowledgeDocById(req.params.docId);
+    if (!doc) {
+      return res.status(404).json({ success: false, error: 'Regulatory document not found' });
+    }
+    const maxDrafts = Math.min(20, Math.max(1, Number(req.body?.limit || 8)));
+    const proposals = proposeRulesFromDocument(doc, maxDrafts);
+    res.json({ success: true, data: proposals, total: proposals.length, docTitle: doc.title });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

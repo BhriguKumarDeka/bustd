@@ -21,7 +21,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }) {
     { to: '/inspections/new', label: 'New Inspection', icon: ScanSearch, highlight: true, section: 'main' },
     { to: '/history', label: 'Inspection Archive', icon: History, count: 2, section: 'main' },
     { to: '/products', label: 'Product Catalog', icon: Package, section: 'data' },
-    { to: '/rules', label: 'Rule Library', icon: BookOpenCheck, section: 'data' },
+    { to: '/rules', label: 'Rule Studio & PDFs', icon: BookOpenCheck, section: 'data' },
   ];
 
   return (

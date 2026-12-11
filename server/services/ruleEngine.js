@@ -45,13 +45,426 @@ function formatPct(conf) {
   return `${Math.round((Number(conf) || 0) * 100)}%`;
 }
 
+const BUILT_IN_RULE_IDS = new Set([
+  'LM-MRP-001',
+  'LM-QTY-002',
+  'LM-MFR-003',
+  'LM-CARE-004',
+  'LM-COO-005',
+  'LM-FONT-006',
+  'MST-MRP-201',
+  'MST-QTY-202',
+  'BR-LOGO-101',
+  'BR-CONT-102'
+]);
+
+function collectSearchableBlocks({ ocrResults = [], extractedFields = {}, assets = [], targetPanel = 'all', targetField = 'all_text' }) {
+  const assetById = new Map((assets || []).map(a => [a.assetId, a]));
+  const blocks = [];
+
+  if (Array.isArray(ocrResults) && ocrResults.length > 0) {
+    for (const ocr of ocrResults) {
+      const panel = (ocr.panel || assetById.get(ocr.assetId)?.panel || '').toLowerCase();
+      if (targetPanel && targetPanel !== 'all' && panel !== targetPanel.toLowerCase()) continue;
+      for (const b of ocr.blocks || []) {
+        if (!b.text) continue;
+        blocks.push({
+          text: String(b.text),
+          confidence: Number(b.confidence ?? 0.9),
+          assetId: ocr.assetId || '',
+          panel,
+          fieldCandidate: b.field_candidate || '',
+          box: b.boundingBox || b.box || { x: 0, y: 0, w: 0, h: 0 }
+        });
+      }
+    }
+  }
+
+  // Fallback / supplement from extractedFields when ocrResults is omitted or targetField is targeted
+  if (targetField && targetField !== 'all_text' && extractedFields?.[targetField]) {
+    const f = extractedFields[targetField];
+    const fPanel = (f.evidencePanel || '').toLowerCase();
+    if (!targetPanel || targetPanel === 'all' || !fPanel || fPanel === targetPanel.toLowerCase()) {
+      blocks.unshift({
+        text: String(f.rawText || f.normalizedValue || ''),
+        confidence: Number(f.confidence ?? 0.9),
+        assetId: f.evidenceAssetId || '',
+        panel: fPanel,
+        fieldCandidate: targetField,
+        box: f.evidenceBox || { x: 0, y: 0, w: 0, h: 0 }
+      });
+    }
+  } else if (blocks.length === 0 && extractedFields) {
+    for (const [key, f] of Object.entries(extractedFields)) {
+      if (!f || typeof f !== 'object' || (!f.rawText && !f.normalizedValue)) continue;
+      const fPanel = (f.evidencePanel || '').toLowerCase();
+      if (targetPanel && targetPanel !== 'all' && fPanel && fPanel !== targetPanel.toLowerCase()) continue;
+      blocks.push({
+        text: String(f.rawText || f.normalizedValue || ''),
+        confidence: Number(f.confidence ?? 0.9),
+        assetId: f.evidenceAssetId || '',
+        panel: fPanel,
+        fieldCandidate: key,
+        box: f.evidenceBox || { x: 0, y: 0, w: 0, h: 0 }
+      });
+    }
+  }
+
+  return blocks;
+}
+
+export function evaluateCustomModularRule(rule, {
+  productSnapshot = null,
+  packageMetadata = {},
+  inspectionMode = productSnapshot ? 'master_matched' : 'statutory_only',
+  extractedFields = {},
+  assets = [],
+  ocrResults = []
+} = {}) {
+  const cfg = rule.ruleConfig || {};
+  const evaluatorType = cfg.evaluatorType || rule.validationType || 'keyword_presence';
+  const minConf = Number(rule.minOcrConfidence ?? cfg.minConfidence ?? DEFAULT_MIN_CONFIDENCE);
+  const citation = rule.legalReference || rule.provision || rule.ruleId;
+  const findingBaseId = `fnd_custom_${String(rule.ruleId || 'rule').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+
+  const makeFinding = (suffix, payload) => ({
+    findingId: `${findingBaseId}_${suffix}`,
+    ruleId: rule.ruleId,
+    ruleVersion: rule.version || '1.0.0',
+    pillar: rule.pillar || 'legal_metrology',
+    statutoryCitation: citation,
+    reviewDisposition: 'pending',
+    evidenceAssetId: assets[0]?.assetId || '',
+    evidencePanel: assets[0]?.panel || '',
+    evidenceBox: { x: 0, y: 0, w: 0, h: 0 },
+    ocrConfidence: 0,
+    ...payload
+  });
+
+  // 1. Applicability check
+  const cats = Array.isArray(rule.applicableCategories) ? rule.applicableCategories : ['all'];
+  if (cats.length > 0 && !cats.includes('all')) {
+    const pkgCat = String(packageMetadata?.productCategory || '').toLowerCase();
+    const pkgFmt = String(packageMetadata?.packFormat || '').toLowerCase();
+    const matchedCat = cats.some(c => {
+      const lc = String(c).toLowerCase();
+      if (lc === 'master_matched') return inspectionMode === 'master_matched';
+      return pkgCat.includes(lc) || pkgFmt.includes(lc);
+    });
+    if (!matchedCat) {
+      return makeFinding('na', {
+        title: `${rule.name} — Not Applicable`,
+        status: 'not_applicable',
+        severity: 'info',
+        expectedValue: `Applicable categories: ${cats.join(', ')}`,
+        detectedValue: `Package profile: ${packageMetadata?.productCategory || inspectionMode}`,
+        explanation: `Rule ${rule.ruleId} targets categories [${cats.join(', ')}] and is excluded for this package profile.`,
+        recommendedAction: 'No action required unless category selection changes.'
+      });
+    }
+  }
+
+  // 2. Physical calibration abstention check
+  if (rule.requiresPhysicalDimensions) {
+    const src = packageMetadata?.dimensions?.measurementSource;
+    if (src !== 'calibrated') {
+      return makeFinding('not_eval', {
+        title: `${rule.name} — Not Evaluated (Uncalibrated Geometry)`,
+        status: 'not_evaluated',
+        severity: 'info',
+        expectedValue: rule.description || 'Calibrated physical measurement required',
+        detectedValue: 'Physical mm calibration not supplied',
+        explanation: `Rule ${rule.ruleId} requires calibrated physical package geometry. BUSTD abstains rather than fabricating measurements.`,
+        recommendedAction: 'Supply calibrated physical dimensions or perform a physical gauge check.'
+      });
+    }
+  }
+
+  const targetPanel = cfg.targetPanel || 'all';
+  const targetField = cfg.targetField || rule.field || 'all_text';
+  const blocks = collectSearchableBlocks({ ocrResults, extractedFields, assets, targetPanel, targetField });
+
+  if (blocks.length === 0) {
+    return makeFinding('no_text', {
+      title: `${rule.name} — No OCR Text on Target Panel`,
+      status: 'review_required',
+      severity: rule.severity || 'warning',
+      expectedValue: rule.description,
+      detectedValue: `No OCR blocks detected (${targetPanel} panel)`,
+      explanation: `No readable text blocks were detected on the target panel (${targetPanel}) to evaluate ${rule.ruleId}.`,
+      recommendedAction: 'Upload a sharper proof of the relevant panel or inspect artwork manually.'
+    });
+  }
+
+  const rawPatterns = Array.isArray(cfg.patterns)
+    ? cfg.patterns.map(p => String(p).trim()).filter(Boolean)
+    : String(cfg.patterns || '').split(',').map(p => p.trim()).filter(Boolean);
+  const caseSensitive = Boolean(cfg.caseSensitive);
+  const matchMode = cfg.matchMode === 'all' ? 'all' : 'any';
+  const missingVerdict = cfg.missingVerdict === 'potential_non_compliance' ? 'potential_non_compliance' : 'review_required';
+  const assetById = new Map((assets || []).map(a => [a.assetId, a]));
+
+  const isLowConfOrDegraded = (block) => {
+    const qStatus = assetById.get(block?.assetId)?.qualityPrecheck?.status;
+    return (block?.confidence ?? 0) < minConf || qStatus === 'blur_warning' || qStatus === 'glare_warning';
+  };
+
+  if (evaluatorType === 'keyword_presence') {
+    const patterns = rawPatterns.length ? rawPatterns : [rule.field || rule.name].filter(Boolean);
+    const matchedBlocks = [];
+    const matchedKeywords = [];
+
+    for (const kw of patterns) {
+      const hitBlock = blocks.find(b => (caseSensitive ? b.text.includes(kw) : b.text.toLowerCase().includes(kw.toLowerCase())));
+      if (hitBlock) {
+        matchedKeywords.push(kw);
+        matchedBlocks.push(hitBlock);
+      }
+    }
+
+    const satisfied = matchMode === 'all' ? matchedKeywords.length === patterns.length : matchedKeywords.length > 0;
+    if (!satisfied) {
+      return makeFinding('missing', {
+        title: `${rule.name} — Required Pattern Not Detected`,
+        status: missingVerdict,
+        severity: rule.severity || 'warning',
+        expectedValue: `Keywords (${matchMode.toUpperCase()}): ${patterns.join(', ')}`,
+        detectedValue: matchedKeywords.length ? `Partial match (${matchedKeywords.join(', ')})` : 'Not detected in scanned text',
+        explanation: `Custom modular rule ${rule.ruleId} (${citation}) looked for [${patterns.join(', ')}] across ${targetPanel} panel OCR blocks (${matchedKeywords.length}/${patterns.length} matched).`,
+        recommendedAction: `Verify whether "${patterns.join('" / "')}" is printed legibly on the ${targetPanel === 'all' ? 'packaging' : `${targetPanel} panel`}.`
+      });
+    }
+
+    const worstHit = [...matchedBlocks].sort((a, b) => a.confidence - b.confidence)[0];
+    if (isLowConfOrDegraded(worstHit)) {
+      return makeFinding('low_conf', {
+        title: `${rule.name} — Low Confidence Match`,
+        status: 'review_required',
+        severity: 'warning',
+        expectedValue: `Keywords (${matchMode.toUpperCase()}): ${patterns.join(', ')} >= ${formatPct(minConf)}`,
+        detectedValue: worstHit.text,
+        explanation: `Matched [${matchedKeywords.join(', ')}], but OCR confidence (${formatPct(worstHit.confidence)}) is below the ${formatPct(minConf)} threshold or image quality is degraded.`,
+        recommendedAction: 'Zoom into the highlighted region to verify characters visually.',
+        evidenceAssetId: worstHit.assetId,
+        evidencePanel: worstHit.panel,
+        evidenceBox: worstHit.box,
+        ocrConfidence: worstHit.confidence
+      });
+    }
+
+    return makeFinding('pass', {
+      title: `${rule.name} — Verified`,
+      status: 'compliant',
+      severity: 'info',
+      expectedValue: `Keywords (${matchMode.toUpperCase()}): ${patterns.join(', ')}`,
+      detectedValue: matchedBlocks[0].text,
+      explanation: `Custom modular rule ${rule.ruleId} positively verified [${matchedKeywords.join(', ')}] with ${formatPct(worstHit.confidence)} OCR confidence.`,
+      recommendedAction: 'No corrective action needed.',
+      evidenceAssetId: matchedBlocks[0].assetId,
+      evidencePanel: matchedBlocks[0].panel,
+      evidenceBox: matchedBlocks[0].box,
+      ocrConfidence: worstHit.confidence
+    });
+  }
+
+  if (evaluatorType === 'prohibited_phrase') {
+    const patterns = rawPatterns;
+    const hitEntries = [];
+    for (const phrase of patterns) {
+      const hitBlock = blocks.find(b => (caseSensitive ? b.text.includes(phrase) : b.text.toLowerCase().includes(phrase.toLowerCase())));
+      if (hitBlock) hitEntries.push({ phrase, block: hitBlock });
+    }
+
+    if (hitEntries.length > 0) {
+      const first = hitEntries[0];
+      const uncertain = isLowConfOrDegraded(first.block);
+      return makeFinding('prohibited_hit', {
+        title: `${rule.name} — Prohibited Phrase Detected`,
+        status: uncertain ? 'review_required' : 'potential_non_compliance',
+        severity: rule.severity || 'critical',
+        expectedValue: `Must NOT contain: ${patterns.join(', ')}`,
+        detectedValue: first.block.text,
+        explanation: `Detected restricted text "${first.phrase}" on ${first.block.panel || 'package'} panel (${formatPct(first.block.confidence)} OCR confidence).`,
+        recommendedAction: `Remove or substantiate "${first.phrase}" prior to print release.`,
+        evidenceAssetId: first.block.assetId,
+        evidencePanel: first.block.panel,
+        evidenceBox: first.block.box,
+        ocrConfidence: first.block.confidence
+      });
+    }
+
+    const avgConf = Number((blocks.reduce((s, b) => s + b.confidence, 0) / blocks.length).toFixed(3));
+    return makeFinding('prohibited_clear', {
+      title: `${rule.name} — Clear`,
+      status: avgConf < minConf ? 'review_required' : 'compliant',
+      severity: 'info',
+      expectedValue: `No prohibited phrases (${patterns.join(', ')})`,
+      detectedValue: `Scanned ${blocks.length} OCR regions — none flagged`,
+      explanation: avgConf < minConf
+        ? `No prohibited phrases detected, but average OCR confidence (${formatPct(avgConf)}) is below ${formatPct(minConf)}.`
+        : `None of the restricted phrases [${patterns.join(', ')}] appeared in high-confidence OCR regions.`,
+      recommendedAction: avgConf < minConf ? 'Perform manual spot check of fine print.' : 'No action required.',
+      evidenceAssetId: blocks[0].assetId,
+      evidencePanel: blocks[0].panel,
+      evidenceBox: { x: 4, y: 4, w: 92, h: 92 },
+      ocrConfidence: avgConf
+    });
+  }
+
+  if (evaluatorType === 'regex_match') {
+    const patternStr = cfg.regex || rawPatterns[0] || '';
+    let rx = null;
+    try {
+      rx = new RegExp(patternStr, caseSensitive ? '' : 'i');
+    } catch {
+      return makeFinding('invalid_regex', {
+        title: `${rule.name} — Invalid Custom Regex Pattern`,
+        status: 'review_required',
+        severity: 'warning',
+        expectedValue: patternStr,
+        detectedValue: 'Regex syntax error',
+        explanation: `The custom regex "${patternStr}" could not be compiled. Fix the rule configuration in Rule Library.`,
+        recommendedAction: 'Edit rule pattern in Rule Library -> Customize.'
+      });
+    }
+
+    const hitBlock = blocks.find(b => rx.test(b.text));
+    if (!hitBlock) {
+      return makeFinding('regex_miss', {
+        title: `${rule.name} — Pattern Not Matched`,
+        status: missingVerdict,
+        severity: rule.severity || 'warning',
+        expectedValue: `Pattern: /${patternStr}/`,
+        detectedValue: 'No matching OCR region found',
+        explanation: `OCR text across ${targetPanel} panel(s) did not match required regex /${patternStr}/ (${citation}).`,
+        recommendedAction: 'Confirm declaration formatting against statutory requirement.'
+      });
+    }
+
+    if (isLowConfOrDegraded(hitBlock)) {
+      return makeFinding('regex_low_conf', {
+        title: `${rule.name} — Low Confidence Regex Match`,
+        status: 'review_required',
+        severity: 'warning',
+        expectedValue: `Pattern /${patternStr}/ with confidence >= ${formatPct(minConf)}`,
+        detectedValue: hitBlock.text,
+        explanation: `Pattern matched "${hitBlock.text}", but OCR confidence (${formatPct(hitBlock.confidence)}) is below ${formatPct(minConf)}.`,
+        recommendedAction: 'Verify characters in highlighted region manually.',
+        evidenceAssetId: hitBlock.assetId,
+        evidencePanel: hitBlock.panel,
+        evidenceBox: hitBlock.box,
+        ocrConfidence: hitBlock.confidence
+      });
+    }
+
+    return makeFinding('regex_pass', {
+      title: `${rule.name} — Pattern Verified`,
+      status: 'compliant',
+      severity: 'info',
+      expectedValue: `Pattern: /${patternStr}/`,
+      detectedValue: hitBlock.text,
+      explanation: `Regex /${patternStr}/ verified cleanly in OCR text (${formatPct(hitBlock.confidence)} confidence).`,
+      recommendedAction: 'No corrective action required.',
+      evidenceAssetId: hitBlock.assetId,
+      evidencePanel: hitBlock.panel,
+      evidenceBox: hitBlock.box,
+      ocrConfidence: hitBlock.confidence
+    });
+  }
+
+  if (evaluatorType === 'numeric_range') {
+    const joined = blocks.map(b => b.text).join(' ');
+    const numMatch = joined.match(/\d+(?:\.\d+)?/);
+    if (!numMatch) {
+      return makeFinding('num_missing', {
+        title: `${rule.name} — Numeric Value Not Detected`,
+        status: 'review_required',
+        severity: rule.severity || 'warning',
+        expectedValue: `Range [${cfg.minValue ?? '-inf'} .. ${cfg.maxValue ?? '+inf'}]`,
+        detectedValue: 'No numeric token detected',
+        explanation: 'Could not extract a numeric value from target field/panel for range verification.',
+        recommendedAction: 'Verify printed numeric declaration manually.'
+      });
+    }
+    const val = Number(numMatch[0]);
+    const minV = cfg.minValue !== undefined && cfg.minValue !== '' && cfg.minValue !== null ? Number(cfg.minValue) : -Infinity;
+    const maxV = cfg.maxValue !== undefined && cfg.maxValue !== '' && cfg.maxValue !== null ? Number(cfg.maxValue) : Infinity;
+    const hitBlock = blocks.find(b => b.text.includes(numMatch[0])) || blocks[0];
+    const inRange = val >= minV && val <= maxV;
+
+    return makeFinding(inRange ? 'num_pass' : 'num_fail', {
+      title: inRange ? `${rule.name} — Within Bounds` : `${rule.name} — Out of Configured Range`,
+      status: isLowConfOrDegraded(hitBlock) ? 'review_required' : inRange ? 'compliant' : 'potential_non_compliance',
+      severity: inRange ? 'info' : (rule.severity || 'critical'),
+      expectedValue: `Between ${Number.isFinite(minV) ? minV : 'min'} and ${Number.isFinite(maxV) ? maxV : 'max'}`,
+      detectedValue: `${val} (${hitBlock.text})`,
+      explanation: inRange
+        ? `Extracted value ${val} falls within configured bounds.`
+        : `Extracted value ${val} violates configured range [${minV} .. ${maxV}].`,
+      recommendedAction: inRange ? 'No action needed.' : 'Adjust packaging value to satisfy configured statutory or internal bounds.',
+      evidenceAssetId: hitBlock.assetId,
+      evidencePanel: hitBlock.panel,
+      evidenceBox: hitBlock.box,
+      ocrConfidence: hitBlock.confidence
+    });
+  }
+
+  // field_master_parity / expected value parity
+  const expectedRaw = String(cfg.expectedValue || (productSnapshot?.[targetField] ?? '')).trim();
+  if (!expectedRaw) {
+    return makeFinding('parity_na', {
+      title: `${rule.name} — Expected Value Not Provided`,
+      status: 'not_applicable',
+      severity: 'info',
+      expectedValue: 'Expected reference value or linked SKU master field',
+      detectedValue: 'No reference configured',
+      explanation: 'No reference value is configured or linked via Product Master for parity verification.',
+      recommendedAction: 'Set an expected value in Rule Builder or link a SKU Product Master.'
+    });
+  }
+
+  const hitBlock = blocks.find(b =>
+    caseSensitive ? b.text.includes(expectedRaw) : b.text.toLowerCase().includes(expectedRaw.toLowerCase())
+  );
+  if (hitBlock) {
+    return makeFinding('parity_pass', {
+      title: `${rule.name} — Parity Verified`,
+      status: isLowConfOrDegraded(hitBlock) ? 'review_required' : 'compliant',
+      severity: 'info',
+      expectedValue: expectedRaw,
+      detectedValue: hitBlock.text,
+      explanation: `Detected declaration matches expected baseline "${expectedRaw}".`,
+      recommendedAction: 'No action required.',
+      evidenceAssetId: hitBlock.assetId,
+      evidencePanel: hitBlock.panel,
+      evidenceBox: hitBlock.box,
+      ocrConfidence: hitBlock.confidence
+    });
+  }
+
+  return makeFinding('parity_mismatch', {
+    title: `${rule.name} — Expected Value Mismatch`,
+    status: 'potential_non_compliance',
+    severity: rule.severity || 'critical',
+    expectedValue: expectedRaw,
+    detectedValue: blocks[0].text,
+    explanation: `Expected "${expectedRaw}" was not matched across ${blocks.length} scanned OCR regions on ${targetPanel} panel(s).`,
+    recommendedAction: `Update packaging declaration to match "${expectedRaw}".`,
+    evidenceAssetId: blocks[0].assetId,
+    evidencePanel: blocks[0].panel,
+    evidenceBox: blocks[0].box,
+    ocrConfidence: blocks[0].confidence
+  });
+}
+
 export function evaluateRules({
   productSnapshot,
   packageMetadata = {},
   inspectionMode = productSnapshot ? 'master_matched' : 'statutory_only',
   extractedFields = {},
   activeRules = [],
-  assets = []
+  assets = [],
+  ocrResults = []
 }) {
   const findings = [];
   const fieldComparisons = {};
@@ -1083,6 +1496,22 @@ export function evaluateRules({
         });
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // PILLAR 4: MODULAR & USER-CUSTOMIZED RULES (Dynamic Statutory / QA Extensions)
+  // ---------------------------------------------------------------------------
+  for (const rule of activeRules.filter(r => r.status === 'enabled' && !BUILT_IN_RULE_IDS.has(r.ruleId))) {
+    findings.push(
+      evaluateCustomModularRule(rule, {
+        productSnapshot,
+        packageMetadata,
+        inspectionMode,
+        extractedFields,
+        assets,
+        ocrResults
+      })
+    );
   }
 
   // Summary metrics supporting both canonical 5-state and legacy statuses

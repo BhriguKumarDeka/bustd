@@ -10,11 +10,13 @@ import {
   ArrowLeft,
   Plus,
   Scan,
-  Sparkles
+  Sparkles,
+  SlidersHorizontal
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useSystem } from '../context/SystemContext';
 import Modal from '../components/Modal';
+import RuleBuilderModal from '../components/RuleBuilderModal';
 import DoubleLayerCard from '../components/DoubleLayerCard';
 import FilePill from '../components/FilePill';
 import PackFormatSelector, { PACK_FORMATS } from '../components/PackFormatSelector';
@@ -59,6 +61,9 @@ export default function NewInspection() {
 
   // New product inline modal state
   const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
+  const [ruleBuilderOpen, setRuleBuilderOpen] = useState(false);
+  const [ruleBuilderMode, setRuleBuilderMode] = useState('create');
+  const [ruleBuilderTarget, setRuleBuilderTarget] = useState(null);
   const [newProductForm, setNewProductForm] = useState({
     name: '',
     sku: '',
@@ -199,6 +204,26 @@ export default function NewInspection() {
     } finally {
       setUploadingKnowledge(false);
     }
+  };
+
+  const handleToggleRuleInStep3 = async (rule) => {
+    const nextStatus = rule.status === 'enabled' ? 'disabled' : 'enabled';
+    try {
+      await api.toggleRuleStatus(rule.ruleId, nextStatus);
+      setRules(prev => prev.map(r => (r.ruleId === rule.ruleId ? { ...r, status: nextStatus } : r)));
+      addToast(`Rule ${rule.ruleId} set to ${nextStatus.toUpperCase()}.`, 'success');
+    } catch (err) {
+      addToast(`Failed to toggle rule: ${err.message}`, 'error');
+    }
+  };
+
+  const handleStep3RuleSaved = async (savedRule, mode) => {
+    addToast(
+      mode === 'edit' ? `Updated rule ${savedRule.ruleId}.` : `Added & activated rule ${savedRule.ruleId}.`,
+      'success'
+    );
+    const rulesRes = await api.getRules().catch(() => null);
+    if (rulesRes?.data) setRules(rulesRes.data);
   };
 
   // Step 4: Execute analysis workflow
@@ -729,17 +754,32 @@ export default function NewInspection() {
                 {enabledRulesCount} deterministic rules active from the curated Legal Metrology 2011 registry.
               </p>
             </div>
-            <label className="btn-shimmer inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-subtle border border-subtle text-primary text-xs font-semibold cursor-pointer">
-              <FileText className="w-3.5 h-3.5 text-pink-500" />
-              <span>{uploadingKnowledge ? 'Indexing PDF...' : 'Add Statutory PDF Reference'}</span>
-              <input
-                type="file"
-                accept="application/pdf"
-                disabled={uploadingKnowledge}
-                onChange={handleQuickKnowledgeUpload}
-                className="hidden"
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="btn-shimmer inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-subtle border border-subtle text-primary text-xs font-semibold cursor-pointer">
+                <FileText className="w-3.5 h-3.5 text-pink-500" />
+                <span>{uploadingKnowledge ? 'Indexing PDF...' : 'Add Statutory PDF Reference'}</span>
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  disabled={uploadingKnowledge}
+                  onChange={handleQuickKnowledgeUpload}
+                  className="hidden"
+                />
+              </label>
+
+              <Button
+                size="sm"
+                variant="gradient"
+                icon={Plus}
+                onClick={() => {
+                  setRuleBuilderMode('create');
+                  setRuleBuilderTarget(null);
+                  setRuleBuilderOpen(true);
+                }}
+              >
+                Add Custom Rule
+              </Button>
+            </div>
           </div>
 
           {knowledgeDocs.length > 0 && (
@@ -770,15 +810,37 @@ export default function NewInspection() {
                 return (
                   <div key={rule.ruleId} className="p-3.5 flex items-center justify-between gap-4 text-xs">
                     <div className="space-y-0.5 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono font-bold text-primary">{rule.ruleId}</span>
                         <span className="text-muted">•</span>
                         <span className="font-semibold text-primary truncate">{rule.name}</span>
+                        {rule.isCustom && <Badge variant="accent" size="sm">Custom</Badge>}
                         <Badge variant="neutral" size="sm">{rule.pillar.replace(/_/g, ' ')}</Badge>
                       </div>
                       <p className="text-secondary text-[11px] leading-snug">{rule.legalReference}</p>
                     </div>
-                    <Badge variant={isEnabled ? 'pass' : 'neutral'} size="sm">{rule.status}</Badge>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRuleBuilderMode('edit');
+                          setRuleBuilderTarget(rule);
+                          setRuleBuilderOpen(true);
+                        }}
+                        className="p-1.5 rounded-lg border border-subtle text-secondary hover:text-primary hover:bg-surface-interactive transition-colors"
+                        title="Customize rule"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleRuleInStep3(rule)}
+                        className="cursor-pointer"
+                        title="Toggle rule enabled/disabled"
+                      >
+                        <Badge variant={isEnabled ? 'pass' : 'neutral'} size="sm">{rule.status}</Badge>
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -1035,6 +1097,14 @@ export default function NewInspection() {
           </div>
         </form>
       </Modal>
+
+      <RuleBuilderModal
+        isOpen={ruleBuilderOpen}
+        onClose={() => setRuleBuilderOpen(false)}
+        initialRule={ruleBuilderTarget}
+        mode={ruleBuilderMode}
+        onSaved={handleStep3RuleSaved}
+      />
     </div>
   );
 }

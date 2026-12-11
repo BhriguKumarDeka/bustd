@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "totalPackages": 32,
   "totalAssets": 54,
-  "durationSeconds": 2334.5,
+  "durationSeconds": 3160.22,
   "metrics": {
     "assetDecodeSuccessPct": 100.0,
     "ocrCoordinateValidityPct": 100.0,

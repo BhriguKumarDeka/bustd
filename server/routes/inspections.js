@@ -560,7 +560,8 @@ router.post('/:id/analyze', async (req, res) => {
       inspectionMode: inspection.inspectionMode || (inspection.productSnapshot ? 'master_matched' : 'statutory_only'),
       extractedFields,
       activeRules,
-      assets: updatedAssets
+      assets: updatedAssets,
+      ocrResults
     });
 
     // Retrieve relevant clauses from any uploaded supplementary statutory PDFs

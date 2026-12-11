@@ -66,10 +66,37 @@ export const api = {
     return request('/rules');
   },
 
+  async createRule(ruleData) {
+    return request('/rules', {
+      method: 'POST',
+      body: JSON.stringify(ruleData)
+    });
+  },
+
+  async updateRule(ruleId, updates) {
+    return request(`/rules/${ruleId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates)
+    });
+  },
+
   async toggleRuleStatus(ruleId, status) {
     return request(`/rules/${ruleId}`, {
       method: 'PATCH',
       body: JSON.stringify({ status })
+    });
+  },
+
+  async deleteRule(ruleId) {
+    return request(`/rules/${ruleId}`, {
+      method: 'DELETE'
+    });
+  },
+
+  async testRule(payload) {
+    return request('/rules/test', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     });
   },
 
@@ -85,6 +112,13 @@ export const api = {
     return request('/knowledge/documents', {
       method: 'POST',
       body: formData
+    });
+  },
+
+  async proposeRulesFromDoc(docId, limit = 8) {
+    return request(`/knowledge/documents/${docId}/propose-rules`, {
+      method: 'POST',
+      body: JSON.stringify({ limit })
     });
   },
 

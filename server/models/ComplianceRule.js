@@ -26,6 +26,7 @@ const complianceRuleSchema = new mongoose.Schema({
   minOcrConfidence: { type: Number, default: 0.80 },
   requiresPhysicalDimensions: { type: Boolean, default: false },
   version: { type: String, default: '1.0.0' },
+  isCustom: { type: Boolean, default: false },
   status: {
     type: String,
     required: true,
@@ -33,6 +34,7 @@ const complianceRuleSchema = new mongoose.Schema({
     default: 'enabled'
   },
   validationType: { type: String, required: true },
+  ruleConfig: { type: Object, default: null },
   testCasesSummary: { type: String, default: '' }
 }, { timestamps: true });
 

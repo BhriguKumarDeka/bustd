@@ -356,7 +356,104 @@ async function runTestSuite() {
     // Clean up test PNG from disk
     await fetch(`${baseUrl}/api/inspections/${statInsp.data.id}/assets/${uploaded2Asset.assetId}`, { method: 'DELETE' });
 
-    // 15. Frontend Assets Verification
+    // 15. Modular Custom Rule Creation, Dry-Run Test, Built-In Protection & Live Evaluation
+    console.log('\n--- TESTING MODULAR CUSTOM RULES & GAZETTE CLAUSE PROPOSAL ---');
+    const createCustomRuleRes = await fetch(`${baseUrl}/api/rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ruleId: 'CUST-E2E-ORIGIN',
+        name: 'Custom Origin Verification Rule',
+        description: 'Ensures India origin phrase appears with >= 80% confidence.',
+        pillar: 'legal_metrology',
+        severity: 'warning',
+        legalReference: 'G.S.R. 629(E) Rule 6(1)(aa)',
+        minOcrConfidence: 0.80,
+        ruleConfig: {
+          evaluatorType: 'keyword_presence',
+          targetPanel: 'back',
+          patterns: ['Country of Origin', 'India'],
+          matchMode: 'all'
+        }
+      })
+    });
+    const createdRuleData = await createCustomRuleRes.json();
+    if (createCustomRuleRes.status !== 201 || !createdRuleData.success || !createdRuleData.data.isCustom) {
+      throw new Error(`Expected custom rule creation (201), got: ${JSON.stringify(createdRuleData)}`);
+    }
+    console.log(`✓ Modular Custom Rule Created: ${createdRuleData.data.ruleId}`);
+
+    const dryRunRes = await fetch(`${baseUrl}/api/rules/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ruleId: 'CUST-E2E-ORIGIN',
+        sampleText: 'COUNTRY OF ORIGIN: INDIA\nMRP Rs. 50.00 (incl. of all taxes)',
+        panel: 'back',
+        confidence: 0.95
+      })
+    });
+    const dryRunData = await dryRunRes.json();
+    if (!dryRunData.success || dryRunData.data.status !== 'compliant') {
+      throw new Error(`Expected dry-run compliant verdict, got: ${JSON.stringify(dryRunData)}`);
+    }
+    console.log(`✓ Modular Rule Sandbox Dry-Run Passed: ${dryRunData.data.status}`);
+
+    // Re-analyze preset pen inspection to verify custom rule evaluates alongside built-in rules
+    const customEvalRes = await fetch(`${baseUrl}/api/inspections/${newInsp.data.id}/analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'demo' })
+    });
+    const customEvalData = await customEvalRes.json();
+    const customFinding = customEvalData.data.findings.find(f => f.ruleId === 'CUST-E2E-ORIGIN');
+    if (!customFinding || customFinding.status !== 'compliant') {
+      throw new Error(`Expected custom rule finding compliant on pen preset, got: ${JSON.stringify(customFinding)}`);
+    }
+    console.log(`✓ Modular Custom Rule Evaluated Inside Live Pipeline: ${customFinding.ruleId} -> ${customFinding.status}`);
+
+    // Verify built-in rule delete protection & custom rule update/delete
+    const delBuiltinRes = await fetch(`${baseUrl}/api/rules/LM-MRP-001`, { method: 'DELETE' });
+    if (delBuiltinRes.status !== 400) {
+      throw new Error(`Expected built-in rule delete rejection (400), got ${delBuiltinRes.status}`);
+    }
+    const patchCustomRes = await fetch(`${baseUrl}/api/rules/CUST-E2E-ORIGIN`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ minOcrConfidence: 0.85, severity: 'critical' })
+    });
+    const patchedCustom = await patchCustomRes.json();
+    if (!patchedCustom.success || patchedCustom.data.minOcrConfidence !== 0.85) {
+      throw new Error('Expected custom rule minOcrConfidence update to 0.85');
+    }
+    const delCustomRes = await fetch(`${baseUrl}/api/rules/CUST-E2E-ORIGIN`, { method: 'DELETE' });
+    if (!delCustomRes.ok) {
+      throw new Error('Expected custom rule cleanup deletion to succeed');
+    }
+    console.log('✓ Built-In Rule Protected + Custom Rule Customized & Cleaned Up');
+
+    // Verify proposeRulesFromDocument heuristic on real statutory clause text
+    const { proposeRulesFromDocument } = await import('./services/knowledgeService.js');
+    const sampleProposals = proposeRulesFromDocument({
+      docId: 'doc_gazette_test',
+      title: 'LM Amendment GSR 456(E) 2023',
+      chunks: [
+        {
+          chunkId: 'c1',
+          docId: 'doc_gazette_test',
+          docTitle: 'LM Amendment GSR 456(E) 2023',
+          page: 3,
+          heading: 'Rule 6(1)(f) Proviso',
+          text: 'Provided that in the case of an electronic product, the package shall inform the consumers to scan the QR code for the size and dimension of the commodity.'
+        }
+      ]
+    });
+    if (!sampleProposals.length || !sampleProposals[0].ruleConfig?.patterns?.includes('QR code')) {
+      throw new Error(`Expected proposed QR code rule draft, got: ${JSON.stringify(sampleProposals)}`);
+    }
+    console.log(`✓ Gazette Clause-to-Rule Extractor Verified: ${sampleProposals[0].name} (from ${sampleProposals[0].sourceDocument.title})`);
+
+    // 16. Frontend Assets Verification
     const indexHtmlRes = await fetch(`${baseUrl}/`);
     const htmlText = await indexHtmlRes.text();
     console.log(`✓ Frontend SPA Serving: ${indexHtmlRes.status} OK (HTML size: ${htmlText.length} bytes, contains title: ${htmlText.includes('BUSTD')})`);

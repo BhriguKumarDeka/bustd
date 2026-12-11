@@ -286,6 +286,29 @@ export const db = {
     return localStore.rules.find(r => r.ruleId === id || r.id === id) || null;
   },
 
+  async createRule(ruleData) {
+    const id = ruleData.id || 'rule_' + Math.random().toString(36).substring(2, 9);
+    const payload = {
+      ...ruleData,
+      id,
+      isCustom: ruleData.isCustom !== undefined ? Boolean(ruleData.isCustom) : true
+    };
+    if (isMongoConnected) {
+      const created = await ComplianceRuleModel.create(payload);
+      return stripMongoMeta(created.toObject());
+    }
+    if (!Array.isArray(localStore.rules)) localStore.rules = [];
+    const entry = {
+      ...payload,
+      _id: id,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    localStore.rules.push(entry);
+    saveLocalStore();
+    return entry;
+  },
+
   async updateRule(ruleId, updates) {
     if (isMongoConnected) {
       const or = [{ ruleId }, { id: ruleId }];
@@ -309,6 +332,20 @@ export const db = {
     localStore.rules[idx] = updated;
     saveLocalStore();
     return updated;
+  },
+
+  async deleteRule(ruleId) {
+    if (isMongoConnected) {
+      const or = [{ ruleId }, { id: ruleId }];
+      if (mongoose.Types.ObjectId.isValid(ruleId)) or.push({ _id: ruleId });
+      const deleted = await ComplianceRuleModel.findOneAndDelete({ $or: or }).lean();
+      return stripMongoMeta(deleted);
+    }
+    const idx = localStore.rules.findIndex(r => r.ruleId === ruleId || r.id === ruleId);
+    if (idx === -1) return null;
+    const [removed] = localStore.rules.splice(idx, 1);
+    saveLocalStore();
+    return removed;
   },
 
   // --- INSPECTIONS ---
